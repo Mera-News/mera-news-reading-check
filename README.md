@@ -1,0 +1,118 @@
+# mera-news-reading-check
+
+This tool opens a news article the way a phone reader would, taps through whatever is in the way, and rates how easy the page is to read. It reports pop-ups, ads, paywall on first open, page structure and translatability, with a screenshot at each step. It needs no account and works with no AI model.
+
+It judges the page as it is served, ads included. It never asks anyone to rely on reader mode, and no finding tells a publisher to drop ads. A reader-mode parser is used only as a ruler, to find which part of the page is the article.
+
+## Quick start
+
+Node 22 or newer.
+
+```
+git clone https://github.com/Mera-News/mera-news-reading-check
+cd mera-news-reading-check && npm install     # a postinstall step fetches Chromium
+npm run check -- https://example.com/news/some-article
+# or: npm run check -- --feed https://example.com/rss
+open out/report.html
+```
+
+On Linux, run `npx playwright install-deps chromium` once, or use the Dockerfile.
+
+Pass an article URL or a feed. A home page or a section page is refused, not scored.
+
+## What the report shows
+
+- The site, when it was checked and from where.
+- The overall score and three numbers a reader feels: taps to read, how the first screen is divided, and how far the reader scrolls against how much article there is.
+- Five criteria, each with a bar. Open one to see what was measured and what cost points.
+- The reader's path: a screenshot at each step, with every tap the tool made.
+- What to fix first, with a link to a guide for each item.
+- A last line with the speed readings (shown, never scored), the rubric version, and what judged the page.
+
+A site the tool could not judge shows the reason and no score. A failure of the tool is never turned into a low score.
+
+## Options
+
+```
+--out <dir>              output folder (default: out)
+--feed <url>             take the newest article links from a feed
+--input <file>           batch mode, one JSON site per line
+--agent <text>           text added to the browser's user agent
+--agent-token <token>    product token used for robots.txt
+--proxy <url>            HTTP proxy, may contain {country}
+--proxy-fallback <url>   proxy for countries not in --proxy-countries
+--proxy-countries <a,b>  countries the {country} proxy serves
+--no-translate-pass      skip the Google Translate pass
+--max-age <n>d           batch: skip sites checked more recently than this
+--limit <n>              batch: at most n sites
+--exclude <file>         batch: JSON array of ids to skip
+--shard <i>/<n>          batch: only sites whose id falls in shard i of n
+--concurrency <n>        batch: sites checked at once (default: 2)
+```
+
+## A decision model (optional)
+
+Some judgements need reading an overlay or a wall: what kind of box it is, which button closes it, what stopped the reader. Built-in rules make them first. A decision model is asked only when the rules are not certain, and it can only pick from the options it is given. With no model, the report still works and marks those judgements low confidence.
+
+A hosted decisions API:
+
+```
+export DECISIONS_URL=https://openrouter.ai/api/alpha/decisions
+export DECISIONS_MODEL=<model id>
+export DECISIONS_API_KEY=<key>
+```
+
+A local model:
+
+```
+llama-server -hf ggml-org/Kev-4B-GGUF -c 4096 -np 1 --port 8090
+export DECISIONS_URL=http://127.0.0.1:8090/v1/systemone
+```
+
+Set `DECISIONS_IMAGES=1` if the model reads images. An optional chat model for the hardest cases is set with `FALLBACK_LLM_URL`, `FALLBACK_LLM_MODEL` and `FALLBACK_LLM_API_KEY`. A page that reserves text and data mining rights is never sent to any model.
+
+## Using a proxy
+
+```
+npm run check -- --proxy http://user:pass@proxy.example:8080 https://example.com/news/some-article
+```
+
+`--proxy` may contain `{country}`, which is replaced by the site's country when that country is in `--proxy-countries`. Other sites use `--proxy-fallback`. The environment variables `READING_CHECK_PROXY`, `READING_CHECK_PROXY_FALLBACK` and `READING_CHECK_PROXY_COUNTRIES` do the same. If the proxy itself fails, the run stops with exit code 3 and records nothing for that site.
+
+## How the tool identifies itself
+
+It sends a real phone user agent with its own name and a link to this repository added. It reads robots.txt and obeys it, and it honours rights reservations (the `tdm-reservation` header, meta tag and `/.well-known/tdmrep.json`). It does not hide, solve captchas or retry through other addresses after a refusal. A site that refuses is reported as blocked.
+
+## Many sites
+
+Give `--input` a file with one JSON object per line, for example:
+
+```
+{"id":"example.com","feed_url":"https://example.com/rss","country":"us"}
+{"id":"example.org","urls":["https://example.org/news/a-story"]}
+```
+
+Each site writes `out/<id>.json` and its own folder with `report.html` and screenshots, never a file shared with another site, so several copies can run on one folder. Sites that were never checked go first, then the oldest results. Combine `--max-age`, `--limit` and `--shard` to split a large list across runs. `--shard` defaults to `CLOUD_RUN_TASK_INDEX` and `CLOUD_RUN_TASK_COUNT` when both are set.
+
+Then build a table of everything in the folder:
+
+```
+npm run collect -- --out out
+```
+
+This writes `out/results.jsonl`, one line per site, and `out/index.html`.
+
+## Docker
+
+```
+docker build -t reading-check .
+docker run --rm -v "$PWD/out:/app/out" reading-check https://example.com/news/some-article
+```
+
+## How the scores work
+
+The rules and every point value are in [RUBRIC.md](RUBRIC.md). How the code is laid out is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Licence
+
+AGPL-3.0-only. See [LICENSE](LICENSE) and [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES). The vendored EasyList in `lists/` is used under its GPL option.

@@ -1,0 +1,19 @@
+Third party software and data used by mera-news-reading-check.
+This tool is licensed under AGPL-3.0-only (see LICENSE).
+
+Dependencies (installed from npm, not copied into this repository)
+
+  playwright 1.x            Apache-2.0    https://github.com/microsoft/playwright
+  @mozilla/readability      Apache-2.0    https://github.com/mozilla/readability
+  axe-core                  MPL-2.0       https://github.com/dequelabs/axe-core
+  @duckduckgo/autoconsent   MPL-2.0       https://github.com/duckduckgo/autoconsent
+  @ghostery/adblocker       MPL-2.0       https://github.com/ghostery/adblocker
+  franc-min                 MIT           https://github.com/wooorm/franc
+  fast-xml-parser           MIT           https://github.com/NaturalIntelligence/fast-xml-parser
+
+Vendored lists
+
+  lists/easylist.txt        EasyList, dual licensed GPL-3.0-or-later and CC BY-SA 3.0.
+                            Used here under its GPL option. Downloaded from
+                            https://easylist.to/easylist/easylist.txt by scripts/update-lists.mjs.
+                            The download date is in the file's header.
