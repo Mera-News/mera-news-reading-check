@@ -1,0 +1,8 @@
+! A few rules in filter list syntax, for the tests only
+||adhost.test^
+##.ad-slot
+###sticky-ad
+news.test##.sponsored-box
+##[data-ad-unit]
+##.house-ad
+news.test#@#.house-ad
