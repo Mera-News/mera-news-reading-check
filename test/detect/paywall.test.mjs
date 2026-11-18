@@ -67,7 +67,7 @@ test('paywalled microdata with no article on the page gives hard', async (t) => 
     `<div itemscope itemtype="https://schema.org/NewsArticle"><meta itemprop="isAccessibleForFree" content="false">
      <div itemprop="hasPart" itemscope><meta itemprop="cssSelector" content=".paid"></div><p>Paragraph 1.</p>${wall}</div>`));
   assert.equal(article, null);
-  assert.deepEqual(facts, { rule_level: 'hard', markup_free: false, visible_chars: 0, expected_chars: null, wall_text: '' });
+  assert.deepEqual(facts, { rule_level: 'hard', markup_free: false, visible_chars: 0, expected_chars: null, wall_text: '', cut: true });
 });
 
 test('silent markup leaves the level to the decision model', async (t) => {

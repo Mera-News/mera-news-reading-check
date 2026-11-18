@@ -84,5 +84,5 @@
     if (wall) wall_text = norm(wall.innerText).slice(0, 500);
   }
 
-  return { rule_level, markup_free, visible_chars, expected_chars, wall_text };
+  return { rule_level, markup_free, visible_chars, expected_chars, wall_text, cut: Boolean(cut) };
 }

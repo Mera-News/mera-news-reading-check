@@ -68,9 +68,8 @@ test('one site from its feed, with no decision model and no proxy, gives a resul
   assert.equal(result.visits[0].outcome, 'read');
   assert.equal(result.lead.taps_to_read, 0);
   assert.equal(typeof result.scores.overall, 'number');
-  // With rules alone the paywall level is not known, and that is said, not guessed.
-  assert.equal(result.scores.criteria.paywall.score, null);
-  assert.ok(result.visits[0].low_confidence.includes('paywall.level'));
+  // The reader reached the last paragraph and nothing covered or clipped the text: no wall.
+  assert.equal(result.scores.criteria.paywall.score, 100);
   assert.ok(!text.includes(SECRET.slice(0, 30)));
 
   const html = await readFile(join(out, id, 'report.html'), 'utf8');

@@ -308,9 +308,10 @@ async function visit(s, v, index) {
   const pw = await readPaywall(page, article);
   const reply = await ask(s, endRequest({ wall_text: pw.wall_text, after_article: await afterArticle(page, article), lang: article.lang }));
   const end = readEnd(reply.answers);
-  const level = pw.rule_level ?? end.level;
-  if (level) v.paywall = paywallFacts(pw, level, pw.rule_level ? 'rule' : reply.by);
-  if (!level || (!pw.rule_level && end.low.includes('level'))) low('paywall.level');
+  // The reader reached the last paragraph. Only text that is covered or clipped can be a wall.
+  const level = pw.rule_level ?? (pw.cut ? end.level : 'none');
+  if (level) v.paywall = paywallFacts(pw, level, pw.rule_level || !pw.cut ? 'rule' : reply.by);
+  if (!level || (!pw.rule_level && pw.cut && end.low.includes('level'))) low('paywall.level');
   if (end.low.includes('end_unclear')) low('structure.end_unclear');
   if (WALLS.includes(level)) {
     v.outcome = 'wall';

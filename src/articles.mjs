@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { XMLParser } from 'fast-xml-parser';
 
 const READABILITY = readFileSync(new URL('./Readability.js', import.meta.resolve('@mozilla/readability')), 'utf8');
-const MIN_READER_CHARS = 1500;
+const MIN_READER_CHARS = 600;
 
 const parser = new XMLParser({ ignoreAttributes: false });
 const list = (x) => (x == null ? [] : [].concat(x));
@@ -137,7 +137,15 @@ const IN_PAGE = `(() => {
   if (document.querySelector('[itemtype*="schema.org/"][itemtype$="Article"]')) return true;
   if (document.querySelector('meta[property="og:type"]')?.content?.trim().toLowerCase() === 'article') return true;
   READABILITY
-  try { return (new Readability(document.cloneNode(true)).parse()?.length ?? 0) >= ${MIN_READER_CHARS}; } catch { return false; }
+  try {
+    const parsed = new Readability(document.cloneNode(true)).parse();
+    if (!parsed || parsed.length < ${MIN_READER_CHARS}) return false;
+    // A home or section page is mostly links; an article is mostly prose.
+    const box = document.createElement('div');
+    box.innerHTML = parsed.content;
+    const linked = [...box.querySelectorAll('a')].reduce((n, a) => n + a.textContent.length, 0);
+    return linked < 0.5 * box.textContent.length;
+  } catch { return false; }
 })()`.replace('READABILITY', () => READABILITY);
 
 export async function looksLikeArticle(page) {

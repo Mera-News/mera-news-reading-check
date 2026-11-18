@@ -73,7 +73,8 @@ export async function findBlocker(page, article) {
     coverage,
     text: parts.map((p) => p.text).filter(Boolean).join(' ').slice(0, 500),
     frame: !main.text && parts.length > 1 ? 'iframe' : 'top',
-    rule_kind: consent ? 'consent' : null,
+    // A platform seen with no one-tap reject on this screen may be a different box: leave it to the model.
+    rule_kind: consent && consent.reject !== null ? 'consent' : null,
     rule_has_reject: rule_button === null ? null : true,
     buttons,
     rule_button,
