@@ -22,7 +22,7 @@ function result(over = {}) {
       blockers: [{ step: 'blocked_1', trigger: 'load', kind: 'other', kind_by: 'rule', kind_confidence: 1, coverage: 0.5, text: BAD, frame: 'top', has_reject: null, compliant_consent: false, taps_to_clear: 1, cleared: true, returned: false }],
       ads: null, paywall: { level: BAD, level_by: 'rule', markup_free: null, visible_chars: 10, expected_chars: null },
       structure: null, speed: { lcp_ms: 1200, cls: 0.1, tap_response_ms: null, throttled: true },
-      shots: [{ step: 'start', file: 'start.jpg', label: BAD }, { step: 'end', file: 'end.jpg', label: 'End' }],
+      shots: [{ step: 'start', file: 'start.jpg', label: BAD }, { step: 'end', file: 'end.jpg', label: 'End' }, { step: 'full', file: 'full.jpg', label: 'Whole page' }],
       low_confidence: [BAD],
     }],
     translation: { notranslate: false, lang_declared: BAD, lang_detected: 'eng', lang_matches: true, text_as_image_share: 0, selection_blocked: false, pass: { ran: false, target: null, translated: null, reason: BAD } },
@@ -45,6 +45,12 @@ test('a screenshot is embedded through loadShot and a missing one is marked', ()
   assert.ok(html.includes('src="data:image/jpeg;base64,/9j/QUJD"'));
   assert.ok(html.includes('no screenshot'));
   assert.ok(!/<link|<script|src="http|url\(http/.test(html), 'no external requests');
+});
+
+test('the whole-page shot is evidence for raters and stays out of the reader path', () => {
+  const html = renderReport(result(), () => '/9j/QUJD');
+  assert.ok(!html.includes('Whole page'));
+  assert.equal(html.split('data:image/jpeg').length - 1, 2);
 });
 
 test('the page shows the scores, the not rated reason and the diagnostics line', () => {

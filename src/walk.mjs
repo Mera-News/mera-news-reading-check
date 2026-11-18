@@ -19,6 +19,7 @@ const TAPS_PER_VISIT = 6;
 const VISIT_MS = 120_000;
 const SITE_MS = 360_000;
 const MAX_SCROLLS = 80;
+const FULL_SCREENS = 20;
 const WALLS = ['signup', 'lead_in', 'hard'];
 const PROXY_ERROR = /ERR_PROXY_|ERR_TUNNEL_CONNECTION_FAILED/;
 const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource/i;
@@ -74,9 +75,10 @@ async function visit(s, v, index) {
   let article = null;
 
   // A step shot again replaces its picture and keeps its one entry.
-  async function shot(step, label) {
+  async function shot(step, label, extra = {}) {
     const file = `${index}-${step}.jpg`;
-    const saved = await page.screenshot({ path: path.join(s.dir, file), type: 'jpeg', quality: 60 }).then(() => true, () => false);
+    // scale css: 412 px wide files whatever the device scale factor.
+    const saved = await page.screenshot({ path: path.join(s.dir, file), type: 'jpeg', quality: 60, scale: 'css', ...extra }).then(() => true, () => false);
     if (saved && !v.shots.some((x) => x.step === step)) v.shots.push({ step, file, label });
     return saved ? path.join(s.dir, file) : null;
   }
@@ -169,6 +171,13 @@ async function visit(s, v, index) {
     return true;
   }
 
+  // Evidence for raters: the whole page once per visit, at most FULL_SCREENS screens tall.
+  async function wholePage() {
+    const height = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
+    const clip = height > vh * FULL_SCREENS ? { x: 0, y: 0, width: size.width, height: vh * FULL_SCREENS } : undefined;
+    await shot('full', 'Whole page', { fullPage: true, ...(clip && { clip }) });
+  }
+
   async function sideFacts() {
     v.ads = await s.ads.facts(article, size);
     v.speed = { ...(await readSpeed(page)), throttled: true };
@@ -189,6 +198,7 @@ async function visit(s, v, index) {
       v.outcome = outcome;
       if (reason) v.reason = reason;
     }
+    await wholePage();
     await sideFacts();
   }
 
@@ -315,10 +325,12 @@ async function visit(s, v, index) {
   if (end.low.includes('end_unclear')) low('structure.end_unclear');
   if (WALLS.includes(level)) {
     v.outcome = 'wall';
+    await wholePage();
     return sideFacts();
   }
   v.outcome = 'read';
   v.taps_to_read = readTaps();
+  await wholePage();
 
   // 5. One tap on plain text. Nothing should open.
   const point = await bodyTapPoint(page, article);

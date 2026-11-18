@@ -82,7 +82,7 @@ function criterion(r, c) {
 
 function path(r, loadShot) {
   const blocks = r.visits.map((v, i) => {
-    const figs = (v.shots ?? []).map((s) => {
+    const figs = (v.shots ?? []).filter((s) => s.step !== 'full').map((s) => {
       const b64 = loadShot(s.file);
       return `<figure>${b64 ? `<img alt="${esc(s.label)}" src="data:image/jpeg;base64,${esc(b64)}">` : '<div class="none">no screenshot</div>'}<figcaption>${esc(s.label)}</figcaption></figure>`;
     }).join('');

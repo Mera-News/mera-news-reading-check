@@ -92,7 +92,7 @@ Give `--input` a file with one JSON object per line, for example:
 {"id":"example.org","urls":["https://example.org/news/a-story"]}
 ```
 
-Each site writes `out/<id>.json` and its own folder with `report.html` and screenshots, never a file shared with another site, so several copies can run on one folder. Sites that were never checked go first, then the oldest results. Combine `--max-age`, `--limit` and `--shard` to split a large list across runs. `--shard` defaults to `CLOUD_RUN_TASK_INDEX` and `CLOUD_RUN_TASK_COUNT` when both are set.
+Each site writes `out/<id>.json` and its own folder with `report.html` and screenshots, never a file shared with another site, so several copies can run on one folder. `out/<id>.json` is the report file to compare with a published report. Sites that were never checked go first, then the oldest results. Combine `--max-age`, `--limit` and `--shard` to split a large list across runs. `--shard` defaults to `CLOUD_RUN_TASK_INDEX` and `CLOUD_RUN_TASK_COUNT` when both are set.
 
 Then build a table of everything in the folder:
 

@@ -237,9 +237,12 @@ export class ProxyUnavailable extends Error {}
 export const RUBRIC_VERSION = 1;
 export function score(result)                 // -> { scores: Scores, lead: Lead }
 export function lost(result)                  // -> [{ criterion, key, points }], used by findings
-export function findings(result, scores)      // -> Finding[]
+export function findings(result, scores)      // -> Finding[]: { criterion, key, text, values, guide }
+export const FINDING_KEYS                     // finding key -> names of the values its sentence carries
+//    `values` is a flat object of the numbers and strings `text` was built from, {} when it has none.
 export function renderReport(result, loadShot)   // -> string (one self-contained HTML page)
 //    loadShot(file) -> base64 JPEG or null; without it the report has no pictures
+//    The `full` shot is evidence for raters and is left out of the reader's path.
 export function renderIndex(results)          // -> string
 ```
 
@@ -291,6 +294,11 @@ For each article, in order. A screenshot is taken at every step named in bracket
 5. Tap plain body text once [body_tap]. Nothing should open.
 6. Scroll back up quickly and wait until the page is quiet, 10 s at most [linger].
 7. Resize once to 320 px wide and check for sideways scroll (`measureStructure` does it).
+
+Every screenshot is a 60 quality JPEG at CSS scale, so 412 px wide whatever the device scale factor.
+Once per visit, when the article has been read to its end or the walk stops (`wall`,
+`could_not_clear`), one more shot is saved [full], "Whole page": the whole document, clipped to
+its first 20 screens when it is taller. A failed shot never fails the visit.
 
 Then, once per site, on the first article that was read: the translation checks and the Google
 Translate pass [translated]. A site where no article was read to the end has no translation facts.

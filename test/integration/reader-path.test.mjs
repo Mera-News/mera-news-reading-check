@@ -2,7 +2,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtemp } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -11,6 +11,18 @@ import { score } from '../../src/score.mjs';
 import { findings } from '../../src/findings.mjs';
 import { fileId } from '../../src/ids.mjs';
 import { SECRET, TRANSLATED, articlePage, openFakeWeb, paragraphs } from './site.mjs';
+
+// Width and height from a JPEG's start-of-frame marker.
+function jpegSize(file) {
+  const b = readFileSync(file);
+  let i = 2;
+  while (i < b.length) {
+    const marker = b[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc2) return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  throw new Error('no frame header');
+}
 
 const agent = { token: 'mera-news-reading-check', suffix: 'compatible; mera-news-reading-check/test' };
 
@@ -23,6 +35,8 @@ const routes = {
   translate: TRANSLATED,
 
   'https://clean.test/story': articlePage(),
+
+  'https://giant.test/story': articlePage({ after: '<div style="height:30000px"></div>' }),
 
   'https://scroll.test/story': articlePage({
     after: `<script>
@@ -139,7 +153,26 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.equal(result.lead.taps_to_read, 0);
     assert.equal(typeof result.scores.overall, 'number');
     for (const shot of visit.shots) assert.ok(existsSync(join(outDir, fileId('clean.test'), shot.file)), shot.file);
-    assert.deepEqual(visit.shots.map((s) => s.step), ['arrive_2s', 'arrive_6s', 'start', 'middle', 'end', 'body_tap', 'linger', 'translated']);
+    assert.deepEqual(visit.shots.map((s) => s.step), ['arrive_2s', 'arrive_6s', 'start', 'middle', 'end', 'full', 'body_tap', 'linger', 'translated']);
+  });
+
+  it('saves one whole-page shot at phone CSS width, and clips a giant page to 20 screens', async () => {
+    const { visit } = await check('clean.test');
+    const dir = join(outDir, fileId('clean.test'));
+    const full = visit.shots.find((s) => s.step === 'full');
+    assert.equal(full.label, 'Whole page');
+    for (const f of visit.shots.map((s) => s.file)) assert.equal(jpegSize(join(dir, f)).width, 412, f);
+    assert.ok(jpegSize(join(dir, full.file)).height > 800);
+    const giant = await check('giant.test');
+    const g = giant.visit.shots.find((s) => s.step === 'full');
+    assert.equal(giant.visit.outcome, 'read');
+    assert.equal(jpegSize(join(outDir, fileId('giant.test'), g.file)).height, 20 * 839);
+  });
+
+  it('saves the whole-page shot when the walk stops at a wall', async () => {
+    const { visit } = await check('wall.test');
+    assert.equal(visit.outcome, 'wall');
+    assert.ok(visit.shots.some((s) => s.step === 'full'));
   });
 
   it('keeps no article text beyond the headline', async () => {

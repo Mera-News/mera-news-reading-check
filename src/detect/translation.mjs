@@ -68,7 +68,7 @@ export async function translatePass(browser, url, { agent, sourceLang, shot }) {
       last = text;
       if (translated || unchanged >= 10) {
         if (text.trim().length < 200) return fail('no_text');
-        if (shot) await page.screenshot({ path: shot });
+        if (shot) await page.screenshot({ path: shot, scale: 'css' });
         return { ran: true, target, translated };
       }
       await page.waitForTimeout(500);

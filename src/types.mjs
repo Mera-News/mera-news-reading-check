@@ -123,7 +123,7 @@
 
 /**
  * @typedef {Object} Shot
- * @property {string} step   'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'cleared_N' | 'start' | 'middle' | 'end' | 'body_tap' | 'linger' | 'translated'
+ * @property {string} step   'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'cleared_N' | 'start' | 'middle' | 'end' | 'body_tap' | 'linger' | 'translated' | 'full'
  * @property {string} file   Path relative to the site's output folder.
  * @property {string} label  Short caption for the report.
  */
@@ -185,6 +185,7 @@
  * @property {'popups'|'ads'|'paywall'|'structure'|'translation'} criterion
  * @property {string} key     The deduction key it explains.
  * @property {string} text    One plain sentence.
+ * @property {Object<string, number|string>} values  The numbers and strings the sentence was built from, `{}` when it has none.
  * @property {string} guide   Link to the guide chapter that covers the fix.
  */
 
