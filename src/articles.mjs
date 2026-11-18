@@ -4,7 +4,8 @@ import { XMLParser } from 'fast-xml-parser';
 const READABILITY = readFileSync(new URL('./Readability.js', import.meta.resolve('@mozilla/readability')), 'utf8');
 const MIN_READER_CHARS = 600;
 
-const parser = new XMLParser({ ignoreAttributes: false });
+// htmlEntities: without it a numeric reference such as &#038; stays in a link and cuts its query short.
+const parser = new XMLParser({ ignoreAttributes: false, htmlEntities: true });
 const list = (x) => (x == null ? [] : [].concat(x));
 const text = (x) => (x !== null && typeof x === 'object' ? x['#text'] : x);
 const pathOf = (url) => { const u = new URL(url); return u.pathname + u.search; };
@@ -59,12 +60,20 @@ export function rightsReserved({ headers, html, tdmrep, url }) {
     && (!url || typeof e.location !== 'string' || matches(e.location, pathOf(url))));
 }
 
+// A feed also lists pages that are not articles. Their addresses give two of them away: a path
+// segment that names a media format, and a path that other links in the feed sit under (a section).
+const MEDIA_SEGMENT = /^(videos?|gallery|galleries|photos?|audio|podcasts?)$/i;
+const unlikely = (url, all) => url.pathname.split('/').some((part) => MEDIA_SEGMENT.test(part))
+  || (!url.search && all.some((o) => o.url.pathname.startsWith(`${url.pathname.replace(/\/$/, '')}/`) && o.url.pathname.length > url.pathname.length));
+
 // Newest first, and only the site most items link to: a feed is often served from another host.
+// Links that are unlikely to be articles go last, so they are used only when nothing else is left.
 function feedLinks(xml, base) {
   let doc;
   try { doc = parser.parse(xml); } catch { return []; }
   const items = [];
   for (const it of list(doc?.rss?.channel?.item ?? doc?.['rdf:RDF']?.item ?? doc?.feed?.entry)) {
+    if (it === null || typeof it !== 'object') continue;
     const link = list(it.link).find((l) => typeof l !== 'object' || !l['@_rel'] || l['@_rel'] === 'alternate');
     const href = typeof link === 'object' ? link['@_href'] ?? link['#text'] : link;
     if (!href) continue;
@@ -78,7 +87,9 @@ function feedLinks(xml, base) {
   const counts = {};
   for (const i of items) counts[i.host] = (counts[i.host] ?? 0) + 1;
   const site = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
-  return [...new Set(items.filter((i) => i.host === site).map((i) => i.url.href))];
+  const own = items.filter((i) => i.host === site);
+  const last = own.filter((i) => unlikely(i.url, own));
+  return [...new Set([...own.filter((i) => !last.includes(i)), ...last].map((i) => i.url.href))];
 }
 
 const refused = (status) => status === 0 || [401, 403, 429].includes(status) || status >= 500;
@@ -124,7 +135,8 @@ export async function findArticles({ site, agent, fetchText, max = 3 }) {
 }
 
 const IN_PAGE = `(() => {
-  if (location.pathname === '/') return false;
+  // The root path with no query is a home page. With a query it can be an article (/?p=123).
+  if (location.pathname === '/' && !location.search) return false;
   const types = [];
   const read = (n) => {
     if (Array.isArray(n)) n.forEach(read);
@@ -136,6 +148,9 @@ const IN_PAGE = `(() => {
   if (types.some((t) => /Article$|^BlogPosting$/.test(String(t)))) return true;
   if (document.querySelector('[itemtype*="schema.org/"][itemtype$="Article"]')) return true;
   if (document.querySelector('meta[property="og:type"]')?.content?.trim().toLowerCase() === 'article') return true;
+  // An address that carries another page's address is a stop on the way to that page (a consent
+  // screen, a sign-in, a bot check). However much it says, it is not the article.
+  if ([...new URLSearchParams(location.search).values()].some((v) => /^https?:/i.test(v))) return false;
   READABILITY
   try {
     const parsed = new Readability(document.cloneNode(true)).parse();
