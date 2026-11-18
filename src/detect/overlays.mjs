@@ -19,6 +19,7 @@ export async function findBlocker(page, article) {
   const main = await scan(top, { points, article: article?.selector ?? null, whole: false });
   if (!main) return null;
   const covered = [...main.covered];
+  let largest = main.largest;
   const parts = [{ frame: top, x: 0, y: 0, ...main }];
 
   for (const frame of page.frames()) {
@@ -32,7 +33,10 @@ export async function findBlocker(page, article) {
       const hits = inside.filter(Boolean).length;
       if (!hits) return null;
       // A frame that sits in an overlay of its parent is overlay through and through.
-      const whole = inside.filter((v, i) => v && main.covered[i]).length * 2 > hits;
+      const under = (flags) => inside.filter((v, i) => v && flags[i]).length * 2 > hits;
+      const whole = under(main.kept);
+      // In a thin bar of its parent the frame is that bar's content, not an overlay of its own.
+      if (!whole && under(main.covered)) return null;
       const found = await scan(frame, { points: points.map(([x, y]) => [x - box.x, y - box.y]), article: null, whole });
       if (!found) return null;
       let any = whole;
@@ -40,6 +44,7 @@ export async function findBlocker(page, article) {
         found.covered.forEach((v, i) => {
           if (v && inside[i]) any = covered[i] = true;
         });
+        largest = Math.max(largest, found.largest);
       }
       return any ? { frame, x: box.x, y: box.y, ...found } : null;
     })().catch(() => null);
@@ -47,8 +52,9 @@ export async function findBlocker(page, article) {
   }
 
   const coverage = covered.filter(Boolean).length / points.length;
-  // A scroll-locked page with a box in the middle blocks reading however small the box is.
-  if (!(coverage > 0.3 || (main.locked && main.centre))) return null;
+  // One box must pass the line by itself. A scroll-locked page with a box in the middle blocks
+  // reading however small the box is.
+  if (!(largest / points.length > 0.3 || (main.locked && main.centre))) return null;
 
   const buttons = [];
   const closers = [];
@@ -71,6 +77,9 @@ export async function findBlocker(page, article) {
   const rule_button = consent?.reject ?? (closers.length === 1 ? closers[0] : null);
   return {
     coverage,
+    locked: main.locked,
+    // Top edge of the boxes in the page itself, in its viewport. Null when they are all in frames.
+    top: main.top,
     text: parts.map((p) => p.text).filter(Boolean).join(' ').slice(0, 500),
     frame: !main.text && parts.length > 1 ? 'iframe' : 'top',
     // A platform seen with no one-tap reject on this screen may be a different box: leave it to the model.

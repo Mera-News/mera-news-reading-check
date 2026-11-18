@@ -29,6 +29,7 @@ const agent = { token: 'mera-news-reading-check', suffix: 'compatible; mera-news
 const overlay = (inner, style = 'inset:0') =>
   `<div id="box" style="position:fixed;${style};background:#fff;z-index:9;padding:24px">${inner}</div>`;
 const closeMark = '<button aria-label="Close" onclick="document.getElementById(\'box\').remove()">✕</button>';
+const consentBox = overlay('<p>We use cookies to run this site.</p><button onclick="document.getElementById(\'box\').remove()">Accept all</button> <button onclick="document.getElementById(\'box\').remove()">Reject all</button>');
 const ld = (data) => `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
 
 const routes = {
@@ -49,7 +50,7 @@ const routes = {
   }),
 
   'https://consent.test/story': articlePage({
-    after: overlay('<p>We use cookies to run this site.</p><button onclick="document.getElementById(\'box\').remove()">Accept all</button> <button onclick="document.getElementById(\'box\').remove()">Reject all</button>'),
+    after: consentBox,
   }),
 
   'https://sticky.test/story': articlePage({
@@ -78,6 +79,53 @@ const routes = {
   }),
   'https://frame.test/box': `<!doctype html><meta charset="utf-8"><body style="background:#fff"><p>Support our reporting</p><button>Give now</button>
     <button aria-label="Close" onclick="parent.postMessage('close', '*')">✕</button></body>`,
+
+  'https://accept-only.test/story': articlePage({
+    after: overlay('<p>We use cookies to run this site.</p><button onclick="document.getElementById(\'box\').remove()">Accept all</button> <a href="/settings">Manage options</a>'),
+  }),
+
+  'https://sales.test/story': articlePage({ after: overlay('<p>Get our morning newsletter</p><a href="/signup">Agree and sign me up</a>') }),
+
+  // The article's address answers with a consent page on another host until the reader agrees.
+  'https://gate.test/story': articlePage({ head: `<script>if (!document.cookie.includes('ok=1')) location.replace('https://privacy.test/consent');</script>` }),
+  'https://gate.test/accept': `<!doctype html><script>document.cookie = 'ok=1;path=/'; location.replace('/story');</script>`,
+  'https://privacy.test/consent': `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your privacy</title></head><body>
+    <div id="host"></div><script>
+      document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
+        '<div style="position:fixed;inset:0;background:#fff;padding:24px"><p>We use cookies to run this site.</p><button id="go">Agree</button><a href="/settings">Settings</a></div>';
+      document.getElementById('host').shadowRoot.getElementById('go').onclick = () => { location.href = 'https://gate.test/accept'; };
+    </script></body></html>`,
+
+  // Nothing the tool can see into covers the article, and the article is never on screen.
+  'https://unseen.test/story': articlePage({
+    after: `<div id="host"></div><script>
+      document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML = '<div style="position:fixed;inset:0;background:#fff">Your privacy settings</div>';
+    </script>`,
+  }),
+
+  'https://meter.test/story': articlePage({
+    after: overlay('<p>You have 6 free stories left this month.</p><a href="/subscribe">Subscribe for unlimited reading</a>', 'left:0;right:0;bottom:0;height:36vh'),
+  }),
+
+  'https://first-touch.test/story': articlePage({
+    after: `<script>addEventListener('touchstart', () => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(consentBox)}), { once: true });</script>`,
+  }),
+
+  'https://tap-trap.test/story': articlePage({
+    after: `<script>addEventListener('touchstart', () => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(overlay(`<p>Get our morning newsletter</p><button>Sign me up</button>${closeMark}`))}), { once: true });</script>`,
+  }),
+
+  // Marked and positioned like a pop-up, but it lies in the page and scrolls away with it.
+  'https://in-page.test/story': articlePage({
+    before: '<div style="position:relative;height:620px"><div role="dialog" style="position:absolute;inset:0;background:#eee"><p>Get our morning newsletter</p><a href="/letters">Sign me up</a></div></div>',
+  }),
+
+  // A big box with no way to close it that lets go once the reader has scrolled on.
+  'https://passing.test/story': articlePage({
+    body: paragraphs(20),
+    after: `<div id="box" style="display:none;position:fixed;left:0;right:0;top:0;height:85vh;background:#dde">Get our morning newsletter</div>
+      <script>addEventListener('scroll', () => { document.getElementById('box').style.display = scrollY > 300 && scrollY < 1200 ? 'block' : 'none'; });</script>`,
+  }),
 
   'https://notranslate.test/story': articlePage({ head: '<meta name="google" content="notranslate">' }),
 
@@ -111,6 +159,7 @@ function fakeDecider() {
         kind: choice(/cookies/i.test(text) ? 'consent' : 'newsletter'),
         has_reject: { type: 'noul', yes: button ? 0.95 : 0.05, confidence: 0.9 },
         button: choice(button ?? 'none'),
+        proceed: choice(Object.keys(buttons).find((k) => /accept|agree/i.test(buttons[k])) ?? 'none'),
       };
     },
   };
@@ -262,6 +311,96 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.equal(criteria.paywall.score, null);
     assert.equal(criteria.paywall.not_rated, 'could_not_clear');
     assert.equal(result.scores.capped, false);
+  });
+
+  it('accepts a consent notice that offers no way to refuse, and scores it as an ordinary overlay', async () => {
+    const { visit, criteria } = await check('accept-only.test');
+    assert.equal(visit.outcome, 'read');
+    const [b] = visit.blockers;
+    assert.equal(b.kind, 'consent');
+    assert.equal(b.has_reject, false);
+    assert.equal(b.compliant_consent, false);
+    assert.equal(b.cleared, true);
+    assert.equal(b.taps_to_clear, 1);
+    assert.equal(visit.taps[0].label, 'Accept all');
+    assert.equal(visit.taps_to_read, 1);
+    assert.deepEqual(criteria.popups, { score: 65, deductions: ['overlay_at_load'] });
+  });
+
+  it('never taps the control that signs the reader up', async () => {
+    const { visit, criteria } = await check('sales.test');
+    assert.equal(visit.outcome, 'could_not_clear');
+    assert.deepEqual(visit.taps, []);
+    assert.equal(criteria.popups.not_rated, 'could_not_clear');
+  });
+
+  it('goes through a consent page that stands where the article should be', async () => {
+    const { result, visit, criteria } = await check('gate.test');
+    assert.equal(result.status, 'rated');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.final_url, 'https://gate.test/story');
+    assert.equal(visit.headline, 'Council votes to keep the old bridge');
+    assert.equal(visit.first_screen.at_6s.overlay, 1);
+    assert.equal(visit.first_screen.headline_visible, false);
+    const [b] = visit.blockers;
+    assert.equal(b.kind, 'consent');
+    assert.equal(b.compliant_consent, false);
+    assert.equal(visit.taps[0].label, 'Agree');
+    assert.equal(visit.taps_to_read, 1);
+    assert.deepEqual(criteria.popups, { score: 65, deductions: ['overlay_at_load'] });
+  });
+
+  it('does not call an article read when it was never on screen', async () => {
+    const { visit, criteria } = await check('unseen.test');
+    assert.equal(visit.outcome, 'could_not_clear');
+    assert.equal(visit.taps_to_read, null);
+    assert.equal(criteria.popups.score, null);
+    assert.equal(criteria.paywall.score, null);
+  });
+
+  it('reads past a box that stays but leaves the article readable, and takes points for the box', async () => {
+    const { visit, criteria, decider } = await check('meter.test');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.blockers.length, 1);
+    assert.equal(visit.blockers[0].cleared, false);
+    assert.equal(visit.taps_to_read, 0);
+    assert.equal(visit.body_tap.overlay, false);
+    assert.equal(decider.calls.filter((c) => c.questions.kind).length, 1);
+    assert.deepEqual(criteria.popups, { score: 65, deductions: ['overlay_at_load'] });
+  });
+
+  it('takes no points for a compliant consent notice the page held back until the first touch', async () => {
+    const { visit, criteria } = await check('first-touch.test');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.blockers[0].trigger, 'tap');
+    assert.equal(visit.blockers[0].compliant_consent, true);
+    assert.equal(visit.body_tap.overlay, false);
+    assert.deepEqual(criteria.popups, { score: 100, deductions: [] });
+  });
+
+  it('takes points when a tap on the text raises a pop-up', async () => {
+    const { visit, criteria } = await check('tap-trap.test');
+    assert.equal(visit.body_tap.overlay, true);
+    assert.deepEqual(criteria.popups, { score: 60, deductions: ['body_tap_opened'] });
+  });
+
+  it('does not take a box that scrolls away with the page for an overlay', async () => {
+    const { visit, criteria, decider } = await check('in-page.test');
+    assert.equal(visit.outcome, 'read');
+    assert.deepEqual(visit.blockers, []);
+    assert.equal(visit.taps_to_read, 0);
+    assert.equal(decider.calls.filter((c) => c.questions.kind).length, 0);
+    assert.equal(criteria.popups.score, 100);
+  });
+
+  it('scrolls on past a box that cannot be closed and lets go further down', async () => {
+    const { visit, criteria, decider } = await check('passing.test');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.blockers.length, 1);
+    assert.equal(visit.blockers[0].cleared, false);
+    assert.equal(visit.blockers[0].trigger, 'scroll');
+    assert.equal(decider.calls.filter((c) => c.questions.kind).length, 1);
+    assert.deepEqual(criteria.popups, { score: 70, deductions: ['overlay_on_scroll'] });
   });
 
   it('clears an overlay that lives inside an iframe', async () => {

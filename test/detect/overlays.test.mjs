@@ -22,6 +22,17 @@ const pages = {
     `${ARTICLE}<div style="position:absolute;top:400px;left:60px;width:290px;height:120px;background:#fff"><p>Sign in to go on</p><button>Sign in</button></div>`,
     'body{overflow:hidden}',
   ),
+  'http://site.test/dialog-in-flow': doc(`<div role="dialog" style="position:relative;border:1px solid #ccc;height:700px"><h3>So you liked that story</h3><a href="/subscribe">Subscribe</a></div>${ARTICLE}`),
+  'http://site.test/shadow': doc(`${ARTICLE}<div id="host"></div><script>
+    document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
+      '<div style="position:fixed;inset:0;background:#fff"><p>Your privacy settings</p><button>Agree</button><button>Settings</button></div>';
+  </script>`),
+  'http://site.test/ad-bars': doc(`<div style="position:sticky;top:0;height:12vh;background:#dde">Advertisement</div>${ARTICLE}
+    <div style="position:fixed;left:0;right:0;bottom:0;height:27vh;background:#dde">Advertisement <button aria-label="Close">✕</button></div>`),
+  'http://site.test/sticky-aside': doc(`<aside style="position:sticky;top:0;height:600px;background:#eee"><a href="/letters">Sign up for our newsletters</a></aside>${ARTICLE}`),
+  'http://site.test/window': doc(`<article><h1>Headline</h1><p>Opening line of the story.</p>
+    <div style="position:relative;height:500px;clip-path:inset(0)"><div style="position:fixed;inset:0;background:#abc">Advertisement <a href="/ad">Learn more</a></div></div>
+    ${'<p>Body text of the story, long enough to fill a line or two.</p>'.repeat(40)}</article>`),
   'http://site.test/consent': doc(ARTICLE + `<div id="acconsento-click"><div class="acconsento-click-consent-banner" style="position:fixed;inset:0;background:#fff">
     <p>We use cookies</p>
     <div id="acconsento-click-button-accept-all"><div role="button">Accept all</div></div>
@@ -112,4 +123,34 @@ test('a known consent platform is named with its reject control', async () => {
   assert.equal(b.rule_has_reject, true);
   assert.equal(b.buttons[b.rule_button].label, 'Only necessary');
   assert.deepEqual(await page.evaluate(() => Object.keys(window).filter((k) => /autoconsent/i.test(k))), []);
+});
+
+test('a box marked as a dialog that sits in the page flow is not an overlay', async () => {
+  assert.equal(await open('dialog-in-flow'), null);
+});
+
+test('an overlay inside a shadow tree is found with its buttons', async () => {
+  const b = await open('shadow');
+  assert.equal(b.coverage, 1);
+  assert.match(b.text, /Your privacy settings/);
+  assert.deepEqual(b.buttons.map((x) => x.label), ['Agree', 'Settings']);
+  assert.equal(b.locked, false);
+});
+
+test('fixed and sticky ad bars under 30% of the screen are not a blocker, wherever the reader is', async () => {
+  assert.equal(await open('ad-bars'), null);
+  await page.evaluate(() => scrollTo(0, 900));
+  assert.equal(await findBlocker(page, article), null);
+});
+
+test('a sticky box counts only where it lies over other content', async () => {
+  assert.equal(await open('sticky-aside'), null);
+  await page.evaluate(() => scrollTo(0, 900));
+  const b = await findBlocker(page, article);
+  assert.ok(b.coverage > 0.3);
+  assert.deepEqual(b.buttons.map((x) => x.label), ['Sign up for our newsletters']);
+});
+
+test('a fixed box seen through a window that scrolls with the page is page content', async () => {
+  assert.equal(await open('window'), null);
 });

@@ -20,22 +20,42 @@
   // The outermost fixed, sticky or modal ancestor of el, or null when el is ordinary page content.
   const rootOf = (el) => {
     let root = null;
-    for (let n = el; n && n !== body && n !== html; n = n.parentElement) {
+    // Up through shadow trees too: a box inside one is lifted by an element its host does not show.
+    for (let n = el; n && n !== body && n !== html; n = n.parentElement ?? n.getRootNode().host) {
       // A wrapper that holds the article is the page itself, however it is positioned.
       if (art && n.contains(art)) break;
-      const pos = getComputedStyle(n).position;
-      const lifted = pos === 'fixed' || pos === 'sticky' || (locked && pos === 'absolute') || n.matches(MODAL);
+      const style = getComputedStyle(n);
+      const pos = style.position;
+      // A fixed box seen through a window that scrolls with the page is page content.
+      if (pos !== 'fixed' && (style.clipPath !== 'none' || style.clip !== 'auto')) root = null;
+      // A box marked as a dialog but laid out in the page flow sits on top of nothing.
+      const lifted = pos === 'fixed' || pos === 'sticky' || (pos === 'absolute' && (locked || n.matches(MODAL))) || n.matches(':modal');
       // Inside the article only a fixed box counts: a sticky figure is still the article.
       if (lifted && !(art && art.contains(n) && pos !== 'fixed')) root = n;
     }
     if (!root) return null;
     if (root.closest(BAR) && root.getBoundingClientRect().height <= vh * 0.25) return null;
-    roots.add(root);
     return root;
   };
+  // What a reader sees at a point, looking inside open shadow trees.
+  const topAt = (x, y) => {
+    let el = document.elementsFromPoint(x, y).find(shown);
+    for (let tree = el?.shadowRoot; tree; tree = el.shadowRoot) {
+      const inner = tree.elementsFromPoint(x, y).find((n) => tree.contains(n) && shown(n));
+      if (!inner) break;
+      el = inner;
+    }
+    return el;
+  };
   const coveredAt = (x, y) => {
-    const el = document.elementsFromPoint(x, y).find(shown);
-    return { el, on: whole || !!(el && rootOf(el)) };
+    const el = topAt(x, y);
+    let root = el ? rootOf(el) : null;
+    // A sticky box in its own place in the page flow covers nothing: it counts only where
+    // something else lies under it.
+    if (root && getComputedStyle(root).position === 'sticky'
+      && !document.elementsFromPoint(x, y).some((n) => shown(n) && !root.contains(n) && !n.contains(root))) root = null;
+    if (root) roots.add(root);
+    return { el, root, on: whole || !!root };
   };
 
   const hits = points.map(([x, y]) => coveredAt(x, y));
@@ -78,7 +98,13 @@
   };
   // Nested roots are reached through their outermost one.
   const outer = [...roots].filter((r) => ![...roots].some((o) => o !== r && o.contains(r)));
-  for (const root of outer) {
+  // Boxes are counted one by one: three thin bars are not one overlay. Where one box is an
+  // overlay by itself, the thin ones beside it are left out of its text and controls.
+  const share = (o) => hits.filter((h) => whole || (h.root && o.contains(h.root))).length;
+  const largest = Math.max(0, ...outer.map(share));
+  const big = outer.filter((o) => share(o) > points.length * 0.3);
+  const used = big.length ? big : outer;
+  for (const root of used) {
     texts.unshift(clean(root.innerText));
     visit(root);
   }
@@ -88,6 +114,9 @@
 
   return {
     covered: hits.map((h) => h.on),
+    kept: hits.map((h) => whole || (!!h.root && used.some((o) => o.contains(h.root)))),
+    largest,
+    top: used.length ? Math.min(...used.map((o) => o.getBoundingClientRect().top)) : null,
     inFrame: hits.map((h) => !!h.el && /^I?FRAME$/.test(h.el.tagName)),
     centre,
     locked,

@@ -14,11 +14,11 @@ const KINDS = {
 };
 
 const LEVELS = {
-  none: 'The whole article is readable and nothing limits access.',
-  metered: 'The whole article is readable, with a notice that the number of free articles is limited.',
-  signup: 'The article is readable only after a free sign-up or login.',
-  lead_in: 'The opening lines are readable, then a wall asks for payment or a subscription.',
-  hard: 'A wall and nothing readable of the article.',
+  none: 'The block is empty or ordinary page content, such as an ad, a source note, share buttons or links to other stories. Nothing limits access.',
+  metered: 'The block says the number of free articles is limited, and does not stop the reader.',
+  signup: 'The block says the rest can be read only after a free sign-up or login.',
+  lead_in: 'The block says the rest can be read only with payment or a subscription, and some of the article was read.',
+  hard: 'The block asks for payment, a subscription or a login, and almost none of the article was read.',
 };
 
 const END_LEVELS = [
@@ -46,6 +46,11 @@ export function blockerRequest(blocker, { lang }) {
         instructions: 'Which control would a reader tap to get back to the article without accepting, subscribing, signing up or paying? Pick none if there is no such control.',
         criteria: { ...criteria, none: 'No control does that.' },
       },
+      proceed: {
+        type: 'choice',
+        instructions: 'Suppose the box offers no way to refuse. Which control would a reader tap to make it go away and get on to the article, such as accept, agree, continue or close? Pick none if no control leads on, or if the only ones subscribe, sign up, log in, pay or open settings.',
+        criteria: { ...criteria, none: 'No control does that.' },
+      },
     },
   };
 }
@@ -60,25 +65,34 @@ function isLow(a) {
 const lowKeys = (answers, keys) => keys.filter((k) => isLow(answers?.[k]));
 
 export function readBlocker(answers, blocker) {
-  const low = lowKeys(answers, ['kind', 'has_reject', 'button']);
+  const low = lowKeys(answers, ['kind', 'has_reject', 'button', 'proceed']);
   const kind = answers?.kind;
   const yes = answers?.has_reject?.yes;
-  const pick = answers?.button?.choice;
-  const index = /^b\d+$/.test(pick ?? '') ? Number(pick.slice(1)) : null;
+  const picked = (key) => {
+    const pick = answers?.[key]?.choice;
+    const index = /^b\d+$/.test(pick ?? '') ? Number(pick.slice(1)) : null;
+    return blocker.buttons.some((b) => b.index === index) ? index : null;
+  };
   return {
     kind: kind?.choice ?? 'other',
     kind_confidence: kind?.confidence ?? 0,
     has_reject: yes > 0.6 ? true : yes < 0.4 ? false : null,
-    button: blocker.buttons.some((b) => b.index === index) ? index : null,
+    button: picked('button'),
+    proceed: picked('proceed'),
     low,
   };
 }
 
-export function endRequest({ wall_text, after_article, lang }) {
+// The model is never shown the article, so the state says how much of it the reader could read.
+export function endRequest({ wall_text, after_article, lang, visible_chars = null }) {
   return {
-    state: { page_language: lang, wall_text, after_article },
+    state: { page_language: lang, article_characters_read: visible_chars, block_after_text: wall_text, after_article },
     questions: {
-      level: { type: 'choice', instructions: 'What did a first-time reader get of this article?', criteria: LEVELS },
+      level: {
+        type: 'choice',
+        instructions: 'A first-time reader read article_characters_read characters of an article. block_after_text is the first block that follows the text they could read. Does that block stop them from reading the rest? Answer none unless the block itself talks about paying, subscribing, signing up, logging in or a limit on free articles.',
+        criteria: LEVELS,
+      },
       end_unclear: { type: 'score', instructions: 'How clear is it where the article ends and other content begins?', criteria: END_LEVELS },
     },
   };

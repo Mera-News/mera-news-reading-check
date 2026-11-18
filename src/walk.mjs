@@ -64,6 +64,23 @@ const headlineVisible = (page, headline) => page.evaluate((wanted) => {
   return Boolean(top) && (el.contains(top) || top.contains(el));
 }, headline);
 
+// Whether any of the article is on screen with nothing on top of it. Null when the article is
+// not in view at all, or cannot be found.
+const articleExposed = (page, selector) => page.evaluate((sel) => {
+  const art = sel ? document.querySelector(sel) : null;
+  if (!art) return null;
+  const r = art.getBoundingClientRect();
+  const box = { top: Math.max(0, r.top), bottom: Math.min(innerHeight, r.bottom), left: Math.max(0, r.left), right: Math.min(innerWidth, r.right) };
+  if (box.bottom - box.top < 1 || box.right - box.left < 1) return null;
+  for (let row = 0; row < 12; row++) {
+    for (let col = 0; col < 4; col++) {
+      const top = document.elementFromPoint(box.left + ((col + 0.5) * (box.right - box.left)) / 4, box.top + ((row + 0.5) * (box.bottom - box.top)) / 12);
+      if (top && art.contains(top)) return true;
+    }
+  }
+  return false;
+}, selector).catch(() => null);
+
 async function visit(s, v, index) {
   const { page } = s.session;
   const size = page.viewportSize();
@@ -73,6 +90,8 @@ async function visit(s, v, index) {
   const readTaps = () => v.taps.filter((t) => t.purpose !== 'body_tap').length;
   const closeNewTabs = () => Promise.all(page.context().pages().filter((p) => p !== page).map((p) => p.close().catch(() => {})));
   let article = null;
+  // The page that loaded is not the article: a tap that leads elsewhere may be the way to it.
+  let gate = false;
 
   // A step shot again replaces its picture and keeps its one entry.
   async function shot(step, label, extra = {}) {
@@ -101,14 +120,32 @@ async function visit(s, v, index) {
       kind_confidence: settled.kind ? 1 : read.kind_confidence,
       has_reject: found.rule_has_reject ?? read.has_reject,
       button: found.rule_button ?? read.button,
+      proceed: read.proceed,
       chosen_by: settled.button ? 'rule' : by,
       low: read.low.filter((k) => !settled[k]),
     };
   }
 
-  // Clears whatever covers the article. False when something stays and there is nothing left to tap.
+  const place = () => { const u = new URL(page.url()); return u.origin + u.pathname; };
+
+  // A box that scrolls away with the page lies in the page, not on top of it. Told by a short
+  // scroll there and back.
+  async function inPage(found) {
+    if (found.top == null || found.locked) return false;
+    const jump = (top) => page.evaluate((to) => { scrollTo({ top: to, behavior: 'instant' }); return scrollY; }, top);
+    const y = await page.evaluate(() => scrollY);
+    const now = await jump(y >= 120 ? y - 120 : y + 120);
+    const again = now === y ? null : await findBlocker(page, article);
+    await jump(y);
+    if (now === y) return false;
+    return !again || (again.top != null && Math.abs(again.top - found.top + (now - y)) < 4);
+  }
+
+  // Clears whatever covers the article. A box that stays does not end the walk unless it locks
+  // the page: the reader scrolls on, and what counts is whether the article can be read at its end.
   async function clear(trigger) {
     let found = await findBlocker(page, article);
+    if (found && (await inPage(found))) return true;
     let entry = null;
     let n = 0;
     let taps = 0;
@@ -122,7 +159,10 @@ async function visit(s, v, index) {
     };
     while (found) {
       const text = found.text.slice(0, 500);
-      const back = entry ? null : v.blockers.find((b) => b.cleared && b.text.slice(0, 80) === text.slice(0, 80));
+      const same = (b) => b.text.slice(0, 80) === text.slice(0, 80);
+      // One that was left in place earlier is not judged or tapped again.
+      if (!entry && v.blockers.some((b) => !b.cleared && same(b))) return !found.locked;
+      const back = entry ? null : v.blockers.find((b) => b.cleared && same(b));
       if (back) {
         entry = back;
         entry.returned = true;
@@ -145,22 +185,34 @@ async function visit(s, v, index) {
           taps_to_clear: null, cleared: false, returned: false,
         };
         v.blockers.push(entry);
-        for (const k of j.low) if (k !== 'button') low(`blocker_${n}.${k}`);
+        for (const k of j.low) if (k !== 'button' && k !== 'proceed') low(`blocker_${n}.${k}`);
       }
-      if (j.button == null || taps >= TAPS_PER_BLOCKER || readTaps() >= TAPS_PER_VISIT) {
+      // A consent notice with no way to refuse: the reader taps the control that goes on, and the
+      // notice is recorded as having no refusal. Never for a box that sells or signs up.
+      const accept = j.button == null && j.proceed != null && ['consent', 'age_gate'].includes(j.kind);
+      const button = accept ? j.proceed : j.button;
+      if (button == null || taps >= TAPS_PER_BLOCKER || readTaps() >= TAPS_PER_VISIT) {
         close(false);
-        return false;
+        return !found.locked;
       }
-      if (j.low.includes('button')) low(`blocker_${n}.button`);
-      const from = new URL(page.url()).pathname;
-      await tapButton(page, found, j.button);
+      if (accept) {
+        if (j.has_reject !== false) low(`blocker_${n}.has_reject`);
+        entry.has_reject = false;
+      }
+      if (j.low.includes(accept ? 'proceed' : 'button')) low(`blocker_${n}.button`);
+      const from = place();
+      await tapButton(page, found, button);
       taps++;
-      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[j.button]?.label ?? '').slice(0, 80), chosen_by: j.chosen_by });
+      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[button]?.label ?? '').slice(0, 80), chosen_by: j.chosen_by });
       await closeNewTabs();
-      // A button that sends the reader to another page did not clear anything: come back.
-      if (new URL(page.url()).pathname !== from) {
+      if (place() !== from) {
         left = true;
-        await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        if (gate) {
+          await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => {});
+        } else {
+          // A button that sends the reader to another page did not clear anything: come back.
+          await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        }
         await settle(1000);
       }
       image = await shot(`cleared_${n}`, 'After the tap');
@@ -237,19 +289,40 @@ async function visit(s, v, index) {
   const at_2s = await screenShare(page, article, await s.ads.boxes(article), await findBlocker(page, article));
   await settle(started + 6000 - Date.now());
   await shot('arrive_6s', 'After 6 seconds');
-  if (!(await looksLikeArticle(page))) {
-    const challenge = await challenged();
-    v.outcome = challenge ? 'blocked' : 'not_an_article';
-    if (challenge) v.reason = 'challenge';
-    return;
-  }
   article = await locateArticle(page);
+  const at_6s = await screenShare(page, article, await s.ads.boxes(article), await findBlocker(page, article));
+  let headline_visible = false;
+  if (await looksLikeArticle(page)) {
+    headline_visible = article ? await headlineVisible(page, article.headline) : false;
+  } else {
+    if (await challenged()) {
+      v.outcome = 'blocked';
+      v.reason = 'challenge';
+      return;
+    }
+    // A consent page can stand where the article should be. Go through it as a reader would,
+    // then look again.
+    gate = true;
+    const through = await clear('load');
+    gate = false;
+    if (!through) return stuck();
+    if (page.url() !== v.final_url) {
+      // The tap led to a fresh page: give it the time the first one had.
+      await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => {});
+      await settle(4000);
+    }
+    if (!(await looksLikeArticle(page))) {
+      // Behind a box that stayed over most of the screen, what the page is cannot be told.
+      if (v.blockers.some((b) => !b.cleared && b.coverage > 0.5)) return stuck();
+      v.outcome = 'not_an_article';
+      return;
+    }
+    v.final_url = page.url();
+    if (rightsReserved({ html: await page.content() })) s.reserved = true;
+    article = await locateArticle(page);
+  }
   v.headline = article?.headline ?? '';
-  v.first_screen = {
-    at_2s,
-    at_6s: await screenShare(page, article, await s.ads.boxes(article), await findBlocker(page, article)),
-    headline_visible: article ? await headlineVisible(page, article.headline) : false,
-  };
+  v.first_screen = { at_2s, at_6s, headline_visible };
 
   // 3. Whatever covers the article at load.
   if (!(await clear('load'))) return stuck();
@@ -314,9 +387,13 @@ async function visit(s, v, index) {
   }
   scrolled += article.box.bottom - article.box.top;
   await shot('end', 'End of the article');
+  // Read means the article was on screen at its end: nothing still over more than half the
+  // screen, and nothing the tool cannot see standing over the text.
+  const over = await findBlocker(page, article);
+  if ((over && over.coverage > 0.5 && !(await inPage(over))) || (await articleExposed(page, article.selector)) === false) return stuck();
 
   const pw = await readPaywall(page, article);
-  const reply = await ask(s, endRequest({ wall_text: pw.wall_text, after_article: await afterArticle(page, article), lang: article.lang }));
+  const reply = await ask(s, endRequest({ wall_text: pw.wall_text, after_article: await afterArticle(page, article), lang: article.lang, visible_chars: pw.visible_chars }));
   const end = readEnd(reply.answers);
   // The reader reached the last paragraph. Only text that is covered or clipped can be a wall.
   const level = pw.rule_level ?? (pw.cut ? end.level : 'none');
@@ -343,8 +420,14 @@ async function visit(s, v, index) {
     await shot('body_tap', 'After a tap on the text');
     await closeNewTabs();
     if (opened.navigated) await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
-    v.body_tap = { new_tab: opened.new_tab, navigated: opened.navigated, overlay: !opened.navigated && Boolean(await findBlocker(page, article)) };
+    const known = v.blockers.length;
+    const returned = v.blockers.filter((x) => x.returned).length;
     await clear('tap');
+    // What the tap raised is what was recorded just now. A compliant consent notice is not a
+    // pop-up: some pages hold theirs back until the first touch.
+    const overlay = !opened.navigated
+      && (v.blockers.slice(known).some((x) => !x.compliant_consent) || v.blockers.filter((x) => x.returned).length > returned);
+    v.body_tap = { new_tab: opened.new_tab, navigated: opened.navigated, overlay };
   }
 
   // 6. Back to the top, then wait for the page to go quiet.
