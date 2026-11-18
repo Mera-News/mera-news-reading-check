@@ -1,0 +1,300 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { checkSite, ProxyUnavailable } from '../../src/walk.mjs';
+import { score } from '../../src/score.mjs';
+import { findings } from '../../src/findings.mjs';
+import { fileId } from '../../src/ids.mjs';
+import { SECRET, TRANSLATED, articlePage, openFakeWeb, paragraphs } from './site.mjs';
+
+const agent = { token: 'mera-news-reading-check', suffix: 'compatible; mera-news-reading-check/test' };
+
+const overlay = (inner, style = 'inset:0') =>
+  `<div id="box" style="position:fixed;${style};background:#fff;z-index:9;padding:24px">${inner}</div>`;
+const closeMark = '<button aria-label="Close" onclick="document.getElementById(\'box\').remove()">✕</button>';
+const ld = (data) => `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
+
+const routes = {
+  translate: TRANSLATED,
+
+  'https://clean.test/story': articlePage(),
+
+  'https://scroll.test/story': articlePage({
+    after: `<script>
+      addEventListener('scroll', () => {
+        if (window.shown || scrollY < 300) return;
+        window.shown = true;
+        document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(overlay(`<p>Get our morning newsletter</p><button>Sign me up</button>${closeMark}`))});
+      });
+    </script>`,
+  }),
+
+  'https://consent.test/story': articlePage({
+    after: overlay('<p>We use cookies to run this site.</p><button onclick="document.getElementById(\'box\').remove()">Accept all</button> <button onclick="document.getElementById(\'box\').remove()">Reject all</button>'),
+  }),
+
+  'https://sticky.test/story': articlePage({
+    after: `<div id="box" class="sticky-ad" style="position:fixed;left:0;right:0;bottom:0;height:40vh;background:#dde">Advertisement ${closeMark}</div>`,
+  }),
+
+  'https://unfilled.test/story': articlePage({
+    body: `${paragraphs(4)}<div class="ad-slot"></div>${paragraphs(4)}<div class="ad-slot"></div>${paragraphs(4)}<div class="ad-slot"></div>`,
+  }),
+
+  'https://continue.test/story': articlePage({
+    body: `<div id="clip" style="max-height:600px;overflow:hidden">${paragraphs(12)}</div>
+      <button onclick="document.getElementById('clip').style.maxHeight='none';this.remove()" style="font-size:18px;padding:12px 24px">Continue reading</button>`,
+  }),
+
+  'https://wall.test/story': articlePage({
+    head: ld({ '@type': 'NewsArticle', isAccessibleForFree: false, wordCount: 900, hasPart: { '@type': 'WebPageElement', isAccessibleForFree: false, cssSelector: '.paid' } }),
+    body: '<p>The council met on Monday evening.</p><div><h2>Subscribe to keep reading</h2><a href="/subscribe">Subscribe</a></div>',
+  }),
+
+  'https://stuck.test/story': articlePage({ after: overlay('<p>Turn off your ad blocker to read this site.</p>') }),
+
+  'https://framed.test/story': articlePage({
+    after: `<iframe id="f" src="https://frame.test/box" style="position:fixed;inset:0;width:100%;height:100%;border:0;z-index:9"></iframe>
+      <script>addEventListener('message', (e) => e.data === 'close' && document.getElementById('f').remove());</script>`,
+  }),
+  'https://frame.test/box': `<!doctype html><meta charset="utf-8"><body style="background:#fff"><p>Support our reporting</p><button>Give now</button>
+    <button aria-label="Close" onclick="parent.postMessage('close', '*')">✕</button></body>`,
+
+  'https://notranslate.test/story': articlePage({ head: '<meta name="google" content="notranslate">' }),
+
+  'https://reserved.test/.well-known/tdmrep.json': { contentType: 'application/json', body: JSON.stringify([{ location: '/', 'tdm-reservation': 1 }]) },
+  'https://reserved.test/story': articlePage({ after: overlay(`<p>Get our morning newsletter</p><button>Sign me up</button>${closeMark}`) }),
+
+  'https://home.test/news': articlePage({
+    type: 'website',
+    body: Array.from({ length: 30 }, (_, i) => `<h2><a href="/story/${i}">Headline number ${i} of the day</a></h2>`).join(''),
+  }),
+
+  'https://robots.test/robots.txt': { contentType: 'text/plain', body: 'User-agent: mera-news-reading-check\nDisallow: /\n' },
+  'https://robots.test/story': articlePage(),
+};
+
+// Answers the way a decision model would: it reads only the state it is handed.
+function fakeDecider() {
+  const calls = [];
+  const choice = (c) => ({ type: 'choice', choice: c, probabilities: { [c]: 0.9 }, confidence: 0.9 });
+  return {
+    backend: 'local',
+    model: 'fake',
+    calls,
+    fallback: async () => null,
+    decide: async (request) => {
+      calls.push(request);
+      if (request.questions.level) return { level: choice('none'), end_unclear: { type: 'score', score: 0, confidence: 0.9 } };
+      const { text, buttons } = request.state;
+      const button = Object.keys(buttons).find((k) => /reject|close|no thanks/i.test(buttons[k]));
+      return {
+        kind: choice(/cookies/i.test(text) ? 'consent' : 'newsletter'),
+        has_reject: { type: 'noul', yes: button ? 0.95 : 0.05, confidence: 0.9 },
+        button: choice(button ?? 'none'),
+      };
+    },
+  };
+}
+
+let web;
+let outDir;
+before(async () => {
+  web = await openFakeWeb(routes);
+  outDir = await mkdtemp(join(tmpdir(), 'rc-path-'));
+});
+after(() => web?.browser.close());
+
+// Checks one synthetic site and scores it, as the command line does.
+async function check(host, { path = '/story', translatePass = false } = {}) {
+  const decider = fakeDecider();
+  const site = { id: host, urls: [`https://${host}${path}`] };
+  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, translatePass, fetchText: web.fetchText } });
+  const { scores, lead } = score(result);
+  Object.assign(result, { scores, lead, findings: scores ? findings(result, scores) : [] });
+  assert.ok(!JSON.stringify(result).includes(SECRET.slice(0, 30)), 'article text leaked into the result');
+  return { result, visit: result.visits[0], criteria: scores?.criteria, decider };
+}
+
+describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
+  it('reads a clean article with no taps', async () => {
+    const { result, visit, criteria } = await check('clean.test', { translatePass: true });
+    assert.equal(result.status, 'rated');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.taps_to_read, 0);
+    assert.deepEqual(visit.blockers, []);
+    assert.deepEqual(visit.body_tap, { new_tab: false, navigated: false, overlay: false });
+    assert.equal(visit.headline, 'Council votes to keep the old bridge');
+    assert.equal(visit.paywall.level, 'none');
+    assert.equal(criteria.popups.score, 100);
+    assert.equal(criteria.paywall.score, 100);
+    assert.equal(criteria.ads.score, 100);
+    assert.deepEqual(result.translation.pass, { ran: true, target: 'hi', translated: true });
+    assert.equal(criteria.translation.score, 100);
+    assert.equal(result.lead.taps_to_read, 0);
+    assert.equal(typeof result.scores.overall, 'number');
+    for (const shot of visit.shots) assert.ok(existsSync(join(outDir, fileId('clean.test'), shot.file)), shot.file);
+    assert.deepEqual(visit.shots.map((s) => s.step), ['arrive_2s', 'arrive_6s', 'start', 'middle', 'end', 'body_tap', 'linger', 'translated']);
+  });
+
+  it('keeps no article text beyond the headline', async () => {
+    const { result } = await check('clean.test');
+    const json = JSON.stringify(result);
+    for (const piece of [SECRET, 'pelicans', 'council met', 'Nobody left']) assert.ok(!json.includes(piece), piece);
+    assert.ok(json.includes('Council votes to keep the old bridge'));
+  });
+
+  it('finds an overlay that appears on scroll and clears it in one tap', async () => {
+    const { visit, criteria } = await check('scroll.test');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.blockers.length, 1);
+    const [b] = visit.blockers;
+    assert.equal(b.trigger, 'scroll');
+    assert.equal(b.kind, 'newsletter');
+    assert.equal(b.kind_by, 'decision');
+    assert.equal(b.cleared, true);
+    assert.equal(b.taps_to_clear, 1);
+    assert.equal(b.returned, false);
+    assert.equal(visit.taps_to_read, 1);
+    assert.deepEqual(visit.taps[0], { step: 'blocked_1', purpose: 'dismiss', label: '✕', chosen_by: 'rule' });
+    assert.deepEqual(criteria.popups, { score: 70, deductions: ['overlay_on_scroll'] });
+  });
+
+  it('counts the tap on a compliant consent notice and takes no points for it', async () => {
+    const { visit, criteria, result } = await check('consent.test');
+    assert.equal(visit.outcome, 'read');
+    const [b] = visit.blockers;
+    assert.equal(b.trigger, 'load');
+    assert.equal(b.kind, 'consent');
+    assert.equal(b.has_reject, true);
+    assert.equal(b.compliant_consent, true);
+    assert.equal(visit.taps[0].label, 'Reject all');
+    assert.equal(visit.taps[0].chosen_by, 'decision');
+    assert.equal(visit.taps_to_read, 1);
+    assert.equal(result.lead.taps_to_read, 1);
+    assert.deepEqual(criteria.popups, { score: 100, deductions: [] });
+  });
+
+  it('takes points for a sticky ad that covers more than 30% of the screen', async () => {
+    const { visit, criteria } = await check('sticky.test');
+    assert.ok(visit.ads.sticky_max_share > 0.3, String(visit.ads.sticky_max_share));
+    assert.ok(criteria.ads.deductions.includes('sticky_ad'));
+    assert.equal(criteria.ads.score, 70);
+  });
+
+  it('does not rate ads when the declared slots never fill', async () => {
+    const { visit, criteria } = await check('unfilled.test');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.ads.declared_slots, 3);
+    assert.equal(visit.ads.filled_slots, 0);
+    assert.equal(visit.ads.served, false);
+    assert.deepEqual(criteria.ads, { score: null, not_rated: 'ads_not_served', deductions: [] });
+  });
+
+  it('taps a continue reading button and takes structure points for it', async () => {
+    const { visit, criteria } = await check('continue.test');
+    assert.equal(visit.outcome, 'read');
+    assert.deepEqual(visit.taps.filter((t) => t.purpose !== 'body_tap').map((t) => [t.purpose, t.label]), [['continue', 'Continue reading']]);
+    assert.equal(visit.taps_to_read, 1);
+    assert.equal(visit.structure.continue_buttons, 1);
+    assert.ok(criteria.structure.deductions.includes('continue_button'));
+    assert.equal(criteria.popups.score, 100);
+  });
+
+  it('scores a hard paywall with paywalled markup as a wall', async () => {
+    const { result, visit, criteria } = await check('wall.test');
+    assert.equal(result.status, 'rated');
+    assert.equal(visit.outcome, 'wall');
+    assert.equal(visit.taps_to_read, null);
+    assert.equal(visit.paywall.level, 'hard');
+    assert.equal(visit.paywall.level_by, 'rule');
+    assert.equal(visit.paywall.markup_free, false);
+    assert.deepEqual(criteria.paywall, { score: 0, deductions: ['paywall_hard'] });
+  });
+
+  it('does not rate pop-ups or paywall when an overlay cannot be closed', async () => {
+    const { result, visit, criteria } = await check('stuck.test');
+    assert.equal(result.status, 'rated');
+    assert.equal(visit.outcome, 'could_not_clear');
+    assert.equal(visit.blockers[0].cleared, false);
+    assert.equal(visit.blockers[0].taps_to_clear, null);
+    assert.equal(visit.taps_to_read, null);
+    assert.equal(criteria.popups.score, null);
+    assert.equal(criteria.popups.not_rated, 'could_not_clear');
+    assert.equal(criteria.paywall.score, null);
+    assert.equal(criteria.paywall.not_rated, 'could_not_clear');
+    assert.equal(result.scores.capped, false);
+  });
+
+  it('clears an overlay that lives inside an iframe', async () => {
+    const { visit } = await check('framed.test');
+    assert.equal(visit.outcome, 'read');
+    const [b] = visit.blockers;
+    assert.equal(b.frame, 'iframe');
+    assert.equal(b.cleared, true);
+    assert.equal(b.taps_to_clear, 1);
+    assert.match(b.text, /Support our reporting/);
+    assert.equal(visit.taps_to_read, 1);
+  });
+
+  it('takes translation points for a page marked notranslate', async () => {
+    const { result, criteria } = await check('notranslate.test');
+    assert.equal(result.translation.notranslate, true);
+    assert.equal(result.translation.lang_declared, 'en');
+    assert.equal(result.translation.lang_matches, true);
+    assert.deepEqual(criteria.translation, { score: 40, deductions: ['notranslate'] });
+  });
+
+  it('never asks a model about a site that reserves rights', async () => {
+    const { result, visit, decider } = await check('reserved.test', { translatePass: true });
+    assert.equal(result.rights_reserved, true);
+    assert.equal(decider.calls.length, 0);
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.blockers[0].kind_by, 'rule');
+    assert.equal(visit.blockers[0].cleared, true);
+    assert.equal(result.translation.pass.reason, 'rights_reserved');
+    assert.ok(!web.requests.some((u) => u.includes('translate.google.com') && u.includes('reserved.test')));
+  });
+
+  it('refuses a home page', async () => {
+    const { result, visit } = await check('home.test', { path: '/news' });
+    assert.equal(result.status, 'not_an_article');
+    assert.equal(visit.outcome, 'not_an_article');
+    assert.equal(result.scores, null);
+  });
+
+  it('obeys robots.txt and loads no page', async () => {
+    const { result } = await check('robots.test');
+    assert.equal(result.status, 'blocked');
+    assert.equal(result.reason, 'robots');
+    assert.deepEqual(result.visits, []);
+    assert.ok(!web.requests.some((u) => u.includes('robots.test')));
+  });
+});
+
+it('throws ProxyUnavailable when the proxy answers 407', async () => {
+  const proxy = createServer((_, res) => res.writeHead(407, { 'proxy-authenticate': 'Basic realm="proxy"' }).end());
+  proxy.on('connect', (_, socket) => socket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n'));
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  const browser = await chromium.launch();
+  try {
+    await assert.rejects(
+      checkSite({
+        browser,
+        site: { id: 'proxied.test', urls: ['http://proxied.test/story'] },
+        agent,
+        decider: fakeDecider(),
+        options: { outDir, translatePass: false, proxy: `http://127.0.0.1:${proxy.address().port}` },
+      }),
+      ProxyUnavailable,
+    );
+  } finally {
+    await browser.close();
+    proxy.close();
+  }
+});
