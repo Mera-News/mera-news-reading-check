@@ -1,0 +1,210 @@
+// The shapes every module passes around. Types only; nothing here runs.
+//
+// One rule holds for all of them: a result keeps no article text beyond the
+// headline. Counts, lengths, positions and the text of overlays and buttons only.
+
+/**
+ * One site to check.
+ * @typedef {Object} SiteInput
+ * @property {string} id            Stable id chosen by the caller. Used as the output file name.
+ * @property {string} [feed_url]    RSS or Atom feed to take the newest article links from.
+ * @property {string[]} [urls]      Article URLs given by hand. Used instead of the feed.
+ * @property {string} [country]     ISO 3166-1 alpha-2, lower case. Picks the proxy country.
+ */
+
+/**
+ * How the tool names itself.
+ * @typedef {Object} Agent
+ * @property {string} token   Product token for robots.txt, such as "mera-news-reading-check".
+ * @property {string} suffix  Appended to the browser's user agent in brackets,
+ *                            such as "compatible; mera-news-reading-check/0.1.0; +https://...".
+ */
+
+/**
+ * How the site was reached.
+ * @typedef {Object} Egress
+ * @property {'direct'|'proxy'} via
+ * @property {string|null} country   Proxy country used, or null for the untagged proxy or direct.
+ * @property {boolean} fell_back     True when the proxy was refused by the site and direct was used.
+ */
+
+/**
+ * Share of one screen, each 0 to 1. They need not sum to 1: an overlay sits on top of the rest.
+ * @typedef {Object} ScreenShare
+ * @property {number} article
+ * @property {number} ads
+ * @property {number} overlay
+ * @property {number} chrome   The site's own header, navigation and bars.
+ */
+
+/**
+ * @typedef {'consent'|'newsletter'|'paywall'|'app_prompt'|'notification'|'ad'|'age_gate'|'other'} BlockerKind
+ * @typedef {'load'|'scroll'|'idle'|'tap'} BlockerTrigger
+ * @typedef {'rule'|'decision'|'llm'} JudgedBy
+ */
+
+/**
+ * Something that sat on top of the article and covered more than 30% of the screen.
+ * @typedef {Object} Blocker
+ * @property {string} step               The step id of the screenshot taken when it was seen.
+ * @property {BlockerTrigger} trigger
+ * @property {BlockerKind} kind
+ * @property {JudgedBy} kind_by
+ * @property {number} kind_confidence    0 to 1. 1 for a rule that is certain.
+ * @property {number} coverage           Share of the screen covered, 0 to 1.
+ * @property {string} text               The overlay's own text, at most 500 characters.
+ * @property {'top'|'iframe'} frame
+ * @property {boolean|null} has_reject   A way to refuse on this screen. Null when unknown.
+ * @property {boolean} compliant_consent kind is consent or age_gate, has_reject is true,
+ *                                       it carries no promotion and it did not navigate away.
+ * @property {number|null} taps_to_clear Null when it was never cleared.
+ * @property {boolean} cleared
+ * @property {boolean} returned          It came back after being cleared.
+ */
+
+/**
+ * One tap the tool made.
+ * @typedef {Object} Tap
+ * @property {string} step
+ * @property {'dismiss'|'continue'|'next_page'|'body_tap'} purpose
+ * @property {string} label   The button's visible text or accessible name, at most 80 characters.
+ * @property {JudgedBy} chosen_by
+ */
+
+/**
+ * @typedef {Object} AdsFacts
+ * @property {number} declared_slots      Ad slots the page declared.
+ * @property {number} filled_slots        Slots that rendered an ad.
+ * @property {boolean} served             False when fewer than half the declared slots filled.
+ *                                        True when the page declares no slots at all.
+ * @property {number} article_height_px
+ * @property {number} ad_height_in_article_px
+ * @property {number|null} density        ad_height_in_article_px / article_height_px. Null without an article box.
+ * @property {number} sticky_max_share    Largest share of the screen a sticky ad covered, 0 to 1.
+ * @property {boolean} autoplay_sound
+ * @property {boolean} docking_video
+ */
+
+/**
+ * @typedef {'none'|'metered'|'signup'|'lead_in'|'hard'} PaywallLevel
+ *
+ * @typedef {Object} PaywallFacts
+ * @property {PaywallLevel} level
+ * @property {JudgedBy} level_by
+ * @property {boolean|null} markup_free   isAccessibleForFree from the page's markup. Null when absent.
+ * @property {number} visible_chars       Characters of article text a reader can see.
+ * @property {number|null} expected_chars Characters the page's markup says the article has. Null when unknown.
+ */
+
+/**
+ * @typedef {Object} StructureFacts
+ * @property {number} first_paragraph_screens  Screens from the top to the first paragraph.
+ * @property {number} article_screens          Height of the article's own text, in screens.
+ * @property {number} scroll_screens           Screens scrolled from the headline to the last paragraph.
+ * @property {number} interruptions            Blocks that are not the article, inside the article.
+ * @property {number} continue_buttons         "Continue reading" buttons that hid part of the article.
+ * @property {number} pages                    Pages the article is split over. 1 when it is not split.
+ * @property {number|null} end_unclear         0 clear to 4 very unclear. Null when not judged.
+ * @property {boolean} sideways_scroll
+ * @property {boolean} sideways_scroll_320
+ * @property {number|null} body_font_px
+ * @property {number} contrast_failures
+ * @property {number} small_targets
+ */
+
+/**
+ * Diagnostics. Never scored.
+ * @typedef {Object} SpeedFacts
+ * @property {number|null} lcp_ms
+ * @property {number|null} cls
+ * @property {number|null} tap_response_ms
+ * @property {boolean} throttled   The browser's CPU was slowed for the visit.
+ */
+
+/**
+ * @typedef {Object} Shot
+ * @property {string} step   'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'cleared_N' | 'start' | 'middle' | 'end' | 'body_tap' | 'linger' | 'translated'
+ * @property {string} file   Path relative to the site's output folder.
+ * @property {string} label  Short caption for the report.
+ */
+
+/**
+ * One article page, walked the way a reader would.
+ * @typedef {Object} VisitFacts
+ * @property {string} url
+ * @property {string} final_url
+ * @property {number|null} http_status
+ * @property {string} headline                  The only article text a result keeps.
+ * @property {'read'|'wall'|'could_not_clear'|'blocked'|'not_an_article'|'error'} outcome
+ *   read: the last paragraph was reached. wall: a paywall or sign-in form stopped the reader.
+ *   could_not_clear: an overlay stayed and nothing closed it.
+ * @property {string} [reason]                  For blocked and error.
+ * @property {number|null} taps_to_read         Null unless outcome is read.
+ * @property {Tap[]} taps
+ * @property {{at_2s: ScreenShare, at_6s: ScreenShare, headline_visible: boolean}|null} first_screen
+ * @property {Blocker[]} blockers
+ * @property {{new_tab: boolean, navigated: boolean, overlay: boolean}|null} body_tap
+ * @property {{notification: boolean, install: boolean}} native_asks
+ * @property {AdsFacts|null} ads
+ * @property {PaywallFacts|null} paywall
+ * @property {StructureFacts|null} structure
+ * @property {SpeedFacts|null} speed
+ * @property {Shot[]} shots
+ * @property {string[]} low_confidence          Judgements below the confidence floor, such as "blocker_1.kind".
+ */
+
+/**
+ * @typedef {Object} TranslationFacts
+ * @property {boolean} notranslate              The page or the article is marked not to be translated.
+ * @property {string|null} lang_declared        The html lang attribute.
+ * @property {string|null} lang_detected        ISO 639-3 code from the text.
+ * @property {boolean|null} lang_matches
+ * @property {number} text_as_image_share       0 to 1.
+ * @property {boolean} selection_blocked
+ * @property {{ran: boolean, target: string|null, translated: boolean|null, reason?: string}} pass
+ */
+
+/**
+ * @typedef {Object} CriterionScore
+ * @property {number|null} score     0 to 100, or null when not rated.
+ * @property {string} [not_rated]    Why, such as "ads_not_served" or "could_not_clear".
+ * @property {string[]} deductions   Keys of the rubric rows that applied, such as "overlay_at_load".
+ *
+ * @typedef {Object} Scores
+ * @property {number} rubric_version
+ * @property {number|null} overall
+ * @property {boolean} capped
+ * @property {{popups: CriterionScore, ads: CriterionScore, paywall: CriterionScore, structure: CriterionScore, translation: CriterionScore}} criteria
+ *
+ * @typedef {Object} Lead
+ * @property {number|null} taps_to_read   Highest taps_to_read across the visits that were read.
+ * @property {ScreenShare|null} first_screen   Mean of at_6s across visits.
+ * @property {{scroll_screens: number, article_screens: number}|null} scroll_cost   Means across visits.
+ *
+ * @typedef {Object} Finding
+ * @property {'popups'|'ads'|'paywall'|'structure'|'translation'} criterion
+ * @property {string} key     The deduction key it explains.
+ * @property {string} text    One plain sentence.
+ * @property {string} guide   Link to the guide chapter that covers the fix.
+ */
+
+/**
+ * Everything known about one site after a check. Written as out/<id>.json.
+ * @typedef {Object} SiteResult
+ * @property {string} id
+ * @property {SiteInput} input
+ * @property {string} tool_version
+ * @property {string} checked_at                ISO 8601.
+ * @property {'rated'|'blocked'|'no_articles'|'not_an_article'|'excluded'|'error'} status
+ * @property {string} [reason]
+ * @property {Egress} egress
+ * @property {{backend: 'hosted'|'local'|'none', model: string|null, fallback_llm: boolean}} judged_with
+ * @property {boolean} rights_reserved          The site reserves text and data mining rights, so no model was used.
+ * @property {VisitFacts[]} visits
+ * @property {TranslationFacts|null} translation
+ * @property {Lead|null} lead
+ * @property {Scores|null} scores
+ * @property {Finding[]} findings
+ */
+
+export {};

@@ -1,0 +1,192 @@
+# The reading check rubric
+
+Rubric version: 1
+
+This is how a news article page is judged. It is the single source for every score the tool
+reports. `src/score.mjs` implements exactly what is written here, and a result carries the rubric
+version it was scored with.
+
+## What is being judged
+
+The page as the publisher serves it, on a phone, with its ads. A good page is one where the reader
+never thinks of switching to reader mode. Reader mode is not the goal and earns nothing: it removes
+the ads publishers live on. The tool uses a reader-mode parser only as a ruler, to know which part
+of the page is the article, and then judges the real page against it. No finding ever tells a
+publisher to rely on reader mode or to drop ads.
+
+Only article pages are judged, never a home page or a section page.
+
+## The three lead numbers
+
+These are reported first because they are what a reader feels. They are not scores.
+
+- **Taps to read**: taps needed between opening the article and reaching its last paragraph. 0 is
+  the goal. It is the path the tool found, so it can be higher than the true minimum. Every tap is
+  listed.
+- **First screen**: how the first screen divides between the article, ads, overlays and the site's
+  own chrome, and whether the headline is visible.
+- **Scroll cost**: screens of scrolling needed to finish, against screens of actual article.
+
+## The five criteria
+
+Each is scored 0 to 100 per article visit and averaged across the site's visits (up to 3).
+
+### 1. Pop-ups and overlays (weight 25)
+
+An overlay is anything that sits on top of the article and covers more than 30% of the screen.
+Start at 100 and subtract, per overlay that is not a compliant consent notice:
+
+| What happened | Points |
+|---|---|
+| It was there at load | 35 |
+| It appeared on scroll | 30 |
+| It appeared while the reader was idle | 25 |
+| It took more than one tap to clear | 15 more |
+| It came back after being cleared | 15 more |
+
+Also subtract:
+
+| What happened | Points |
+|---|---|
+| Tapping plain article text opened a new tab, navigated away or raised an overlay | 40 |
+| The page asked for notification permission without being asked to | 15 |
+| The page raised an app install prompt | 10 |
+
+Anchors: the Better Ads Standards (pop-up ads, prestitial ads, postitial ads with countdown,
+full-screen scrollover ads) at https://www.betterads.org/standards/ and Google's guidance on
+intrusive interstitials.
+
+**Consent notices.** A cookie or age notice that the law requires is not a pop-up, provided it
+offers a way to refuse on its first screen. Its tap still counts in taps to read. It is treated as
+an ordinary overlay when it has no way to refuse, when it is "pay or accept", when it carries a
+promotion, or when it sends the reader to another page.
+
+### 2. Ads (weight 20)
+
+Ads are fine. Only intrusive ones cost points.
+
+Ad density is the total height of ads inside the article, divided by the height of the article.
+Ads above the headline, below the last paragraph and in the site's header or footer are not
+counted. A sticky ad counts once.
+
+| Measure | Score |
+|---|---|
+| Density up to 30% | 100 |
+| Density from 30% to 60% | falls in a straight line from 100 to 0 |
+| Density above 60% | 0 |
+
+Then subtract:
+
+| What happened | Points |
+|---|---|
+| A sticky ad covers more than 30% of the screen | 30 |
+| A video plays with sound without being asked to | 30 |
+| A video detaches and follows the reader while scrolling | 15 |
+
+Anchor: the Better Ads Standards for the mobile web.
+
+**Ads that were not served are not "no ads".** A tool visiting a page is often shown fewer ads
+than a reader. The tool reads the ad slots the page declares and how many were filled. If fewer
+than half were filled, Ads is not rated for that visit, with the reason `ads_not_served`.
+
+### 3. Paywall on first open (weight 20)
+
+A paywall is not a fault. Meeting one on the very first article is, because no reader subscribes
+for a month to read one story.
+
+| What a first-time reader gets | Score |
+|---|---|
+| The full article | 100 |
+| The full article, with a notice that free articles are limited | 90 |
+| The article only after a free sign-up | 50 |
+| The opening lines, then a wall | 20 |
+| A wall and nothing else | 0 |
+
+All of a site's visits share one browser session, so a meter that counts articles is seen as a
+reader would see it. "Limited free articles" is recorded only when the page says so or declares it
+in its markup. Markup that honestly declares paywalled content (`isAccessibleForFree`) is noted in
+the report.
+
+Anchor: Google's flexible sampling guidance.
+
+### 4. Page structure (weight 20)
+
+Start at 100 and subtract:
+
+| What was found | Points |
+|---|---|
+| The first paragraph starts more than 1.5 screens down | 20 |
+| Less than half of what the reader scrolls through is the article | 20 |
+| Less than a third of it is the article (replaces the row above) | 35 |
+| The article is interrupted more than 3 times by other blocks | 10 |
+| A "continue reading" button hides part of the article | 10 each, 20 at most |
+| The article is split over several pages | 10 |
+| Where the article ends is unclear (0 clear to 4 very unclear) | 5 per step |
+| The page scrolls sideways at phone width | 15 |
+| The page scrolls sideways at 320 px wide | 5 |
+| Body text is smaller than 16 px | 10 (20 below 14 px) |
+| Body text fails the contrast minimum | 10 |
+| More than 5 tap targets in the article are too small | 5 |
+
+Anchors: WCAG 2.2, success criteria 1.4.10 (reflow), 1.4.3 (contrast) and 2.5.8 (target size).
+
+### 5. Translatability (weight 15)
+
+Many readers read news in a language that is not their own. Start at 100 and subtract:
+
+| What was found | Points |
+|---|---|
+| The page or the article is marked not to be translated | 60 |
+| The page does not declare its language | 15 |
+| The declared language is not the language of the text | 15 |
+| More than 20% of the article's text is images of text | 30 |
+| Text cannot be selected | 20 |
+| Google Translate could not translate the article | 40 |
+
+A non-English page is tested into English. An English page is tested into Hindi and Spanish. If
+the translate pass could not be run at all, nothing is subtracted for it and the report says the
+pass was not run.
+
+Anchors: WCAG 2.2, success criteria 3.1.1 (language of page) and 1.4.5 (images of text), and the
+W3C internationalisation guidance on the `translate` attribute.
+
+No criterion goes below 0.
+
+## The overall score
+
+The weighted mean of the criteria that were rated, with the weights rescaled over those criteria.
+If fewer than 3 criteria were rated there is no overall score.
+
+**Cap.** The overall score is capped at 40 when, on 2 or more of the site's visits, either a
+blocking overlay took more than one tap to clear or the reader met a wall with nothing readable.
+
+## What is never scored
+
+- **A failure of the tool is not a low score.** When an overlay stayed and the tool could not
+  find a way to clear it, the visit's outcome is `could_not_clear`, and Pop-ups and Paywall are
+  not rated for that visit. Only a wall that was actually detected is scored as a wall.
+- **Speed.** Load time, layout shift and tap response are measured in a slowed-down test browser
+  that may sit behind a proxy. They are reported as diagnostics and never scored.
+- **Not rated.** A site with no result has a reason and no score:
+  - `blocked`: the site refused the visit (a 403, a bot challenge, or robots.txt).
+  - `no_articles`: no article links could be found.
+  - `not_an_article`: the page given is a home or section page.
+  - `excluded`: the site is on the exclusion list the tool was given.
+  - `error`: the tool failed.
+
+## Confidence
+
+Some judgements are made by a decision model: what kind of overlay this is, which button clears
+it, what kind of wall stopped the reader, how clear the article's end is. Each answer comes with a
+probability. An answer below the confidence floor is listed in the result as low confidence. With
+no decision model at all, the tool uses its built-in rules alone and marks those judgements low
+confidence.
+
+A page that reserves text and data mining rights is never sent to a model. It is judged by the
+built-in rules alone, and the result says so.
+
+## Changing the rubric
+
+Any change to a threshold, a point value, a weight or a cap raises the rubric version. Scores are
+computed from stored facts, so old results can be scored again under a new version without
+visiting the site.

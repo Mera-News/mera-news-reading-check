@@ -1,0 +1,248 @@
+# How the tool is put together
+
+Plain Node modules (`.mjs`), no build step. Playwright drives one Chromium. Every shape passed
+between modules is declared in `src/types.mjs`. Scoring rules are in `RUBRIC.md`.
+
+## Rules that hold everywhere
+
+- **Article pages only.** A home or section page is refused, never scored.
+- **No article text is kept** beyond the headline. Facts are counts, lengths, positions, and the
+  text of overlays and buttons.
+- **A failure of the tool is never a low score.** Unknown is `null`, and a criterion that could
+  not be judged is not rated.
+- **The tool names itself.** It sends a real phone user agent with its own product token added,
+  reads robots.txt and obeys it. There is no stealth mode, no captcha solving, and no retrying
+  through other addresses to get past a refusal.
+- **Pages are untrusted.** Page text can reach a decision model only as the state it is asked
+  about. A model can only pick from the options it is given.
+- **Nothing outside the page is required.** With no decision model and no proxy the tool still
+  produces a full report.
+
+## Modules
+
+```
+src/cli.mjs            command line: one site, many sites, collect
+src/walk.mjs           the reader's path for one site
+src/browser.mjs        Chromium, the phone profile, the user agent, the proxy
+src/articles.mjs       robots.txt, rights reservations, feed to article links
+src/detect/            what is on the page: overlays, ads, paywall, structure, translation
+src/inpage/            scripts injected into the page (run in the browser, not in Node)
+src/decide.mjs         the decision port and its backends
+src/questions.mjs      the questions asked of a decision model, and how answers are read
+src/score.mjs          facts to scores (pure)
+src/findings.mjs       facts and scores to plain sentences (pure)
+src/report.mjs         the HTML report and the index (pure)
+src/types.mjs          shapes
+lists/                 filter lists, vendored
+test/                  node:test; pages are synthetic and served from memory
+```
+
+## Interfaces
+
+Names and argument shapes below are fixed. A module may add private helpers.
+
+### `src/browser.mjs`
+
+```js
+// One Chromium for the whole run.
+export async function openBrowser({ headless = true } = {})            // -> Browser (Playwright)
+
+// One session per site: a fresh context with the phone profile, cookies kept across the
+// site's articles. `proxy` is a Playwright proxy object or null.
+export async function openSession(browser, { agent, proxy = null, throttle = true })
+// -> { context, page, close() }
+//    - device profile: Playwright's 'Pixel 7'
+//    - user agent: the profile's, with " (" + agent.suffix + ")" appended
+//    - src/inpage/init.js added as an init script on every page and frame
+//    - CPU slowed 4x through CDP when throttle is true
+
+// Picks the proxy for a site. Returns null when no proxy is configured.
+export function proxyFor(site, { proxy, proxyFallback, proxyCountries })
+// -> { server, username, password, country: string|null } | null
+//    `proxy` may contain the literal text {country}. It is used when site.country is in
+//    proxyCountries (or proxyCountries is empty). Otherwise proxyFallback is used.
+```
+
+### `src/articles.mjs`
+
+```js
+// fetchText(url) -> { status, headers, text } is passed in so tests can fake it.
+export async function findArticles({ site, agent, fetchText, max = 3 })
+// -> { status: 'ok', urls: string[], rights_reserved: boolean }
+//  | { status: 'blocked', reason: 'robots' | 'http_<code>' }
+//  | { status: 'no_articles', reason: string }
+
+export function robotsAllows(robotsTxt, token, url)          // -> boolean
+export function rightsReserved({ headers, html, tdmrep })    // -> boolean
+// tdm-reservation: 1 in a response header, a <meta name="tdm-reservation" content="1">,
+// or a matching entry in /.well-known/tdmrep.json
+
+export async function looksLikeArticle(page)                 // -> boolean
+// Article or NewsArticle markup, og:type "article", or a reader-mode parse with enough text.
+```
+
+### `src/detect/structure.mjs`
+
+```js
+// Finds the article on the live page. Uses a reader-mode parse only as a ruler.
+export async function locateArticle(page)
+// -> { selector, box: {top, bottom, left, right}, headline, chars, paragraphs, lang } | null
+//    box is in page coordinates (CSS px).
+
+export async function screenShare(page, article, adBoxes, blocker)   // -> ScreenShare
+export async function measureStructure(page, article, walk)          // -> StructureFacts
+//    walk: { scroll_screens, continue_buttons, pages, end_unclear }
+```
+
+### `src/detect/overlays.mjs`
+
+```js
+// What, if anything, is covering the article right now.
+export async function findBlocker(page, article)
+// -> null | {
+//      coverage, text, frame: 'top'|'iframe',
+//      rule_kind: BlockerKind|null,        // set only when a rule is certain
+//      rule_has_reject: boolean|null,
+//      buttons: [{ index, label, role, box, frame }],   // every visible control in it, all frames
+//      rule_button: number|null            // index of the button a rule says clears it
+//    }
+
+export async function tapButton(page, blocker, index)     // taps it; resolves when the page settles
+export async function nativeAsks(page)                    // -> { notification, install }
+```
+
+### `src/detect/ads.mjs`
+
+```js
+// Attach before the first navigation.
+export async function watchAds(page)
+// -> { boxes(article): Promise<Box[]>, facts(article, viewport): Promise<AdsFacts> }
+// Uses the filter engine to recognise ad requests and ad elements. It never blocks anything.
+```
+
+### `src/detect/paywall.mjs`
+
+```js
+export async function readPaywall(page, article)
+// -> { rule_level: PaywallLevel|null, markup_free, visible_chars, expected_chars,
+//      wall_text: string }   // wall_text: the wall's own words, at most 500 characters
+```
+
+### `src/detect/translation.mjs`
+
+```js
+export async function staticChecks(page, article)
+// -> TranslationFacts without `pass`
+
+export async function translatePass(browser, url, { agent, sourceLang })
+// -> { ran, target, translated, reason }
+// Opens Google Translate's page view of the article, directly, never through the proxy.
+```
+
+### `src/decide.mjs`
+
+```js
+export function createDecider(env = process.env, fetchImpl = fetch)
+// -> { backend: 'hosted'|'local'|'none', model: string|null,
+//      decide(request): Promise<Answers|null>,     // null on any failure or invalid reply
+//      fallback(request): Promise<Answers|null> }  // the fallback LLM, or always null
+//
+// request: { state, questions: { [key]: Question }, images?: string[] }   (System One shape)
+// Question: { type: 'choice', instructions, criteria: { [option]: description } }
+//         | { type: 'noul',   instructions, criteria?: { true?, false? } }
+//         | { type: 'score',  instructions, criteria: string[] }
+// Answers:  { [key]: { type: 'choice', choice, probabilities, confidence }
+//                  | { type: 'noul',   yes: number, confidence }      // yes: probability of yes
+//                  | { type: 'score',  score: number, confidence } }
+//
+// Environment:
+//   DECISIONS_URL       the full endpoint URL: a hosted decisions API
+//                       (https://openrouter.ai/api/alpha/decisions) or a local System One
+//                       server (http://127.0.0.1:8090/v1/systemone). A loopback or private
+//                       host is reported as 'local', anything else as 'hosted'.
+//   DECISIONS_MODEL     model id, needed by hosted APIs.
+//   DECISIONS_API_KEY   bearer key, when the server needs one.
+//   DECISIONS_IMAGES    "1" when the model reads images; screenshots are then sent with the state.
+//   FALLBACK_LLM_URL, FALLBACK_LLM_MODEL, FALLBACK_LLM_API_KEY   optional, OpenAI-compatible chat.
+```
+
+### `src/questions.mjs`
+
+```js
+export const CONFIDENCE_FLOOR = 0.4;   // a choice below this is low confidence
+export const MARGIN_FLOOR = 0.15;      // so is a top-two gap below this
+
+export function blockerRequest(blocker, { lang })           // -> request
+export function readBlocker(answers, blocker)
+// -> { kind, kind_confidence, has_reject, button: number|null, low: string[] }
+
+export function endRequest({ wall_text, after_article, lang })   // -> request
+export function readEnd(answers)
+// -> { level: PaywallLevel|null, end_unclear: number|null, low: string[] }
+```
+
+### `src/walk.mjs`
+
+```js
+export async function checkSite({ browser, site, agent, decider, options })
+// -> SiteResult with lead, scores and findings left null/empty; the caller fills them.
+// options: { outDir, proxy, proxyFallback, proxyCountries, translatePass = true, max = 3,
+//            fetchText }
+// Throws ProxyUnavailable when the proxy itself fails (HTTP 407 or a tunnel error).
+export class ProxyUnavailable extends Error {}
+```
+
+### `src/score.mjs`, `src/findings.mjs`, `src/report.mjs`
+
+```js
+export const RUBRIC_VERSION = 1;
+export function score(result)                 // -> { scores: Scores, lead: Lead }
+export function findings(result, scores)      // -> Finding[]
+export function renderReport(result)          // -> string (one self-contained HTML page)
+export function renderIndex(results)          // -> string
+```
+
+### `src/cli.mjs`
+
+```
+reading-check <article-url>...            check one site from article URLs
+reading-check --feed <feed-url>           check one site from its feed
+reading-check --input sites.jsonl         check many sites, one JSON SiteInput per line
+reading-check collect --out <dir>         build results.jsonl and index.html from <dir>/*.json
+
+--out <dir>              output folder (default: out)
+--agent <text>           user agent suffix (default names this tool and links this repository)
+--agent-token <token>    robots.txt product token (default: mera-news-reading-check)
+--proxy <url>            HTTP proxy; may contain {country}
+--proxy-fallback <url>   proxy for countries not in --proxy-countries
+--proxy-countries <a,b>  countries the {country} proxy serves
+--no-translate-pass      skip the Google Translate pass
+--max-age <days>d        batch: skip sites whose result is newer than this
+--limit <n>              batch: at most n sites, never-checked first, then oldest result first
+--exclude <file>         batch: JSON array of ids to skip
+--shard <i>/<n>          batch: only sites whose id hashes to shard i of n
+                         (default: CLOUD_RUN_TASK_INDEX / CLOUD_RUN_TASK_COUNT when set)
+--concurrency <n>        batch: sites checked at once (default: 2)
+```
+
+Batch mode writes one `<out>/<id>.json` and one `<out>/<id>/` folder of screenshots per site, and
+never a shared file, so many copies can run side by side on one folder. `collect` reads them.
+Exit code 3 means the proxy was unavailable and the run stopped without recording a result.
+
+## The reader's path (`src/walk.mjs`)
+
+For each article, in order. A screenshot is taken at every step named in brackets.
+
+1. Load the article. Refuse it if it does not look like an article.
+2. Wait 2 s [arrive_2s], then to 6 s [arrive_6s]. Record what the first screen holds.
+3. While something covers the article: record it [blocked_N], choose a button (a rule first, then
+   the decision model, then the fallback LLM), tap it, record the result [cleared_N]. At most 3
+   taps per blocker and 6 per visit. If nothing clears it the outcome is `could_not_clear`,
+   unless a wall was detected, in which case it is `wall`.
+4. Scroll 80% of a screen at a time to the last paragraph [start, middle, end]. Clear any new
+   blocker, "continue reading" button or next-page link the same way and count the taps.
+5. Tap plain body text once [body_tap]. Nothing should open.
+6. Scroll back up quickly and wait until the page is quiet, 10 s at most [linger].
+7. Resize once to 320 px wide and check for sideways scroll.
+
+Then, once per site: the translation checks and the Google Translate pass [translated].

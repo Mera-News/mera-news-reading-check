@@ -1,0 +1,29 @@
+{
+  "name": "mera-news-reading-check",
+  "version": "0.1.0",
+  "description": "Rates how easy a news article page is to read on a phone: pop-ups, ads, paywalls, structure and translation.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "reading-check": "src/cli.mjs"
+  },
+  "scripts": {
+    "check": "node src/cli.mjs",
+    "collect": "node src/cli.mjs collect",
+    "test": "node --test",
+    "postinstall": "playwright install chromium",
+    "update-lists": "node scripts/update-lists.mjs"
+  },
+  "dependencies": {
+    "@duckduckgo/autoconsent": "^18.7.0",
+    "@ghostery/adblocker": "^2.20.3",
+    "@mozilla/readability": "^0.6.0",
+    "axe-core": "^4.14.1",
+    "fast-xml-parser": "^5.12.1",
+    "franc-min": "^6.2.0",
+    "playwright": "^1.65.1"
+  }
+}
