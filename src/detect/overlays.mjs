@@ -77,6 +77,8 @@ export async function findBlocker(page, article) {
   const rule_button = consent?.reject ?? (closers.length === 1 ? closers[0] : null);
   return {
     coverage,
+    // The share of the screen under the biggest single box.
+    largest: largest / points.length,
     locked: main.locked,
     // Top edge of the boxes in the page itself, in its viewport. Null when they are all in frames.
     top: main.top,

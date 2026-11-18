@@ -127,6 +127,22 @@ const routes = {
       <script>addEventListener('scroll', () => { document.getElementById('box').style.display = scrollY > 300 && scrollY < 1200 ? 'block' : 'none'; });</script>`,
   }),
 
+  // One box that stays and changes what it shows, as a rotating ad does.
+  'https://rotating.test/story': articlePage({
+    after: `<div id="box" style="position:fixed;left:0;right:0;top:0;height:40vh;background:#dde">Offer 0</div>
+      <script>let n = 0; addEventListener('scroll', () => { document.getElementById('box').textContent = 'Offer ' + ++n; });</script>`,
+  }),
+
+  // Two boxes with no text of their own: one closed at load, another that comes on scroll.
+  'https://blank.test/story': articlePage({
+    after: `<div id="box" style="position:fixed;inset:0;background:#dde"><button aria-label="Close" style="width:32px;height:32px" onclick="document.getElementById('box').remove()"></button></div>
+      <script>addEventListener('scroll', () => {
+        if (window.shown || scrollY < 300) return;
+        window.shown = true;
+        document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:0;right:0;top:0;height:40vh;background:#abc"></div>');
+      });</script>`,
+  }),
+
   'https://notranslate.test/story': articlePage({ head: '<meta name="google" content="notranslate">' }),
 
   'https://reserved.test/.well-known/tdmrep.json': { contentType: 'application/json', body: JSON.stringify([{ location: '/', 'tdm-reservation': 1 }]) },
@@ -401,6 +417,20 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.equal(visit.blockers[0].trigger, 'scroll');
     assert.equal(decider.calls.filter((c) => c.questions.kind).length, 1);
     assert.deepEqual(criteria.popups, { score: 70, deductions: ['overlay_on_scroll'] });
+  });
+
+  it('counts a box that stays once, whatever it shows next', async () => {
+    const { visit, criteria } = await check('rotating.test');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.blockers.length, 1);
+    assert.deepEqual(criteria.popups, { score: 65, deductions: ['overlay_at_load'] });
+  });
+
+  it('does not take a second box with no text for the first one come back', async () => {
+    const { visit, criteria } = await check('blank.test');
+    assert.equal(visit.outcome, 'read');
+    assert.deepEqual(visit.blockers.map((b) => [b.trigger, b.cleared, b.returned]), [['load', true, false], ['scroll', false, false]]);
+    assert.deepEqual(criteria.popups, { score: 35, deductions: ['overlay_at_load', 'overlay_on_scroll'] });
   });
 
   it('clears an overlay that lives inside an iframe', async () => {

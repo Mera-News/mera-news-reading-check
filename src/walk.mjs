@@ -92,6 +92,8 @@ async function visit(s, v, index) {
   let article = null;
   // The page that loaded is not the article: a tap that leads elsewhere may be the way to it.
   let gate = false;
+  // Where the boxes left in place sit and how big they are: what they show may change.
+  const left_up = [];
 
   // A step shot again replaces its picture and keeps its one entry.
   async function shot(step, label, extra = {}) {
@@ -159,9 +161,12 @@ async function visit(s, v, index) {
     };
     while (found) {
       const text = found.text.slice(0, 500);
-      const same = (b) => b.text.slice(0, 80) === text.slice(0, 80);
+      // Two boxes with no text are not known to be one box.
+      const same = (b) => text !== '' && b.text.slice(0, 80) === text.slice(0, 80);
       // One that was left in place earlier is not judged or tapped again.
-      if (!entry && v.blockers.some((b) => !b.cleared && same(b))) return !found.locked;
+      const stayed = v.blockers.some((b) => !b.cleared && same(b))
+        || left_up.some((b) => found.top != null && Math.abs(b.top - found.top) < 4 && Math.abs(b.largest - found.largest) < 0.1);
+      if (!entry && stayed) return !found.locked;
       const back = entry ? null : v.blockers.find((b) => b.cleared && same(b));
       if (back) {
         entry = back;
@@ -193,6 +198,7 @@ async function visit(s, v, index) {
       const button = accept ? j.proceed : j.button;
       if (button == null || taps >= TAPS_PER_BLOCKER || readTaps() >= TAPS_PER_VISIT) {
         close(false);
+        if (found.top != null) left_up.push({ top: found.top, largest: found.largest });
         return !found.locked;
       }
       if (accept) {
@@ -390,7 +396,7 @@ async function visit(s, v, index) {
   // Read means the article was on screen at its end: nothing still over more than half the
   // screen, and nothing the tool cannot see standing over the text.
   const over = await findBlocker(page, article);
-  if ((over && over.coverage > 0.5 && !(await inPage(over))) || (await articleExposed(page, article.selector)) === false) return stuck();
+  if ((over && over.largest > 0.5 && !(await inPage(over))) || (await articleExposed(page, article.selector)) === false) return stuck();
 
   const pw = await readPaywall(page, article);
   const reply = await ask(s, endRequest({ wall_text: pw.wall_text, after_article: await afterArticle(page, article), lang: article.lang, visible_chars: pw.visible_chars }));
