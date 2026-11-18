@@ -50,14 +50,16 @@ export async function translatePass(browser, url, { agent, sourceLang, shot }) {
   try {
     const page = await context.newPage();
     const response = await page.goto(
-      `https://translate.google.com/translate?sl=auto&tl=${target}&u=${encodeURIComponent(url)}`,
+      // A fragment never reaches a server, and Google answers some of them with HTTP 400.
+      `https://translate.google.com/translate?sl=auto&tl=${target}&u=${encodeURIComponent(url.split('#')[0])}`,
       { waitUntil: 'domcontentloaded', timeout: 20_000 },
     );
     const challenge = page.url().includes('/sorry/') || (await page.locator('#captcha-form, iframe[src*="recaptcha"]').count()) > 0;
     if (challenge) return fail('challenge');
     if (!response?.ok()) return fail(`http_${response?.status()}`);
 
-    // Translation happens in the page after it loads: wait for the target language, or for 5 s of unchanged text.
+    // Google translates the first screen when the page loads and the rest when the reader scrolls. Scroll a screen
+    // at a time and wait for the target language, or for 5 s of unchanged text.
     let last = null;
     let unchanged = 0;
     while (Date.now() < deadline) {
@@ -68,9 +70,13 @@ export async function translatePass(browser, url, { agent, sourceLang, shot }) {
       last = text;
       if (translated || unchanged >= 10) {
         if (text.trim().length < 200) return fail('no_text');
-        if (shot) await page.screenshot({ path: shot, scale: 'css' });
+        if (shot) {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.screenshot({ path: shot, scale: 'css' });
+        }
         return { ran: true, target, translated };
       }
+      await page.evaluate(() => window.scrollBy(0, window.innerHeight));
       await page.waitForTimeout(500);
     }
     return fail('timeout');
