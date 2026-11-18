@@ -69,13 +69,15 @@ export function proxyFor(site, { proxy, proxyFallback, proxyCountries })
 // fetchText(url) -> { status, headers, text } is passed in so tests can fake it.
 export async function findArticles({ site, agent, fetchText, max = 3 })
 // -> { status: 'ok', urls: string[], rights_reserved: boolean }
-//  | { status: 'blocked', reason: 'robots' | 'http_<code>' }
+//  | { status: 'blocked', reason: 'robots' | 'http_<code>' }   (http_0: could not be reached)
 //  | { status: 'no_articles', reason: string }
+// A feed's links are kept only for the host most of them point to.
 
 export function robotsAllows(robotsTxt, token, url)          // -> boolean
-export function rightsReserved({ headers, html, tdmrep })    // -> boolean
+export function rightsReserved({ headers, html, tdmrep, url })    // -> boolean
 // tdm-reservation: 1 in a response header, a <meta name="tdm-reservation" content="1">,
-// or a matching entry in /.well-known/tdmrep.json
+// or an entry in /.well-known/tdmrep.json (text or parsed). With `url`, the entry's location
+// must cover it.
 
 export async function looksLikeArticle(page)                 // -> boolean
 // Article or NewsArticle markup, og:type "article", or a reader-mode parse with enough text.
@@ -90,8 +92,12 @@ export async function locateArticle(page)
 //    box is in page coordinates (CSS px).
 
 export async function screenShare(page, article, adBoxes, blocker)   // -> ScreenShare
-export async function measureStructure(page, article, walk)          // -> StructureFacts
+export async function measureStructure(page, article, walk)          // -> StructureFacts | null
 //    walk: { scroll_screens, continue_buttons, pages, end_unclear }
+//    Call at phone width. It resizes to 320 px for the sideways check and puts the size back.
+//    Null when the article is gone. contrast_failures and small_targets are null when the
+//    accessibility engine could not run.
+export async function sidewaysScroll(page)                           // -> boolean
 
 // A "continue reading" button that hides part of the article, or a link to its next page.
 export async function findContinue(page, article)
@@ -130,7 +136,8 @@ export async function findBlocker(page, article)
 //      coverage, text, frame: 'top'|'iframe',
 //      rule_kind: BlockerKind|null,        // set only when a rule is certain
 //      rule_has_reject: boolean|null,
-//      buttons: [{ index, label, role, box, frame }],   // every visible control in it, all frames
+//      buttons: [{ index, label, role, box, frame }],   // every visible control in it, all frames;
+//                                          // box: { top, bottom, left, right } in the page's viewport
 //      rule_button: number|null            // index of the button a rule says clears it
 //    }
 
@@ -141,8 +148,9 @@ export async function tapButton(page, blocker, index)     // taps it; resolves w
 
 ```js
 // Attach before the first navigation.
-export async function watchAds(page)
+export async function watchAds(page, { listPath } = {})    // listPath: default lists/easylist.txt
 // -> { boxes(article): Promise<Box[]>, facts(article, viewport): Promise<AdsFacts> }
+// Box: { top, bottom, left, right } in page coordinates. Call it once per page, not per visit.
 // Uses the filter engine to recognise ad requests and ad elements. It never blocks anything.
 ```
 
@@ -151,7 +159,8 @@ export async function watchAds(page)
 ```js
 export async function readPaywall(page, article)
 // -> { rule_level: PaywallLevel|null, markup_free, visible_chars, expected_chars,
-//      wall_text: string }   // wall_text: the wall's own words, at most 500 characters
+//      wall_text: string }   // wall_text: the first block after the readable text, at most
+//                            // 500 characters. `article` may be null.
 ```
 
 ### `src/detect/translation.mjs`
@@ -160,9 +169,12 @@ export async function readPaywall(page, article)
 export async function staticChecks(page, article)
 // -> TranslationFacts without `pass`
 
-export async function translatePass(browser, url, { agent, sourceLang })
+export async function translatePass(browser, url, { agent, sourceLang, shot })
 // -> { ran, target, translated, reason }
 // Opens Google Translate's page view of the article, directly, never through the proxy.
+// One target: Hindi for an English page, English for any other. `shot` is an optional file
+// path for a screenshot of the translated page. reason, when it did not run: 'challenge',
+// 'timeout', 'load_failed', 'no_text' or 'http_<code>'.
 ```
 
 ### `src/decide.mjs`
@@ -214,6 +226,7 @@ export async function checkSite({ browser, site, agent, decider, options })
 // -> SiteResult with lead, scores and findings left null/empty; the caller fills them.
 // options: { outDir, proxy, proxyFallback, proxyCountries, translatePass = true, max = 3,
 //            fetchText }
+// fetchText defaults to the session's own HTTP client.
 // Throws ProxyUnavailable when the proxy itself fails (HTTP 407 or a tunnel error).
 export class ProxyUnavailable extends Error {}
 ```
@@ -223,8 +236,10 @@ export class ProxyUnavailable extends Error {}
 ```js
 export const RUBRIC_VERSION = 1;
 export function score(result)                 // -> { scores: Scores, lead: Lead }
+export function lost(result)                  // -> [{ criterion, key, points }], used by findings
 export function findings(result, scores)      // -> Finding[]
-export function renderReport(result)          // -> string (one self-contained HTML page)
+export function renderReport(result, loadShot)   // -> string (one self-contained HTML page)
+//    loadShot(file) -> base64 JPEG or null; without it the report has no pictures
 export function renderIndex(results)          // -> string
 ```
 
@@ -251,6 +266,10 @@ reading-check collect --out <dir>         build results.jsonl and index.html fro
 --concurrency <n>        batch: sites checked at once (default: 2)
 ```
 
+`main(argv, deps, { log, env })` is exported. `deps` replaces the modules it would import
+(`openBrowser`, `checkSite`, `createDecider`, `score`, `findings`, `renderReport`, `renderIndex`),
+which is how the tests point it at synthetic pages. Exit code 1 means a single site was not rated.
+
 Batch mode writes one `<out>/<id>.json` and one `<out>/<id>/` folder of screenshots per site, and
 never a shared file, so many copies can run side by side on one folder. `collect` reads them.
 Exit code 3 means the proxy was unavailable and the run stopped without recording a result.
@@ -264,11 +283,15 @@ For each article, in order. A screenshot is taken at every step named in bracket
 3. While something covers the article: record it [blocked_N], choose a button (a rule first, then
    the decision model, then the fallback LLM), tap it, record the result [cleared_N]. At most 3
    taps per blocker and 6 per visit. If nothing clears it the outcome is `could_not_clear`,
-   unless a wall was detected, in which case it is `wall`.
+   unless a wall was detected, in which case it is `wall`. A page that reserves rights is judged
+   by the rules alone here and at the end.
 4. Scroll 80% of a screen at a time to the last paragraph [start, middle, end]. Clear any new
-   blocker, "continue reading" button or next-page link the same way and count the taps.
+   blocker the same way. Tap a "continue reading" button or next-page link [continue_N] and
+   count the taps.
 5. Tap plain body text once [body_tap]. Nothing should open.
 6. Scroll back up quickly and wait until the page is quiet, 10 s at most [linger].
-7. Resize once to 320 px wide and check for sideways scroll.
+7. Resize once to 320 px wide and check for sideways scroll (`measureStructure` does it).
 
-Then, once per site: the translation checks and the Google Translate pass [translated].
+Then, once per site, on the first article that was read: the translation checks and the Google
+Translate pass [translated]. A site where no article was read to the end has no translation facts.
+If the first article is refused, the others are not visited.

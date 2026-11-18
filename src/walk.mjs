@@ -261,7 +261,8 @@ async function visit(s, v, index) {
       middle = true;
       await shot('middle', 'Middle of the article');
     }
-    if (y + vh >= article.box.bottom) {
+    // Scroll positions are whole pixels and boxes are not: allow the one pixel between them.
+    if (y + vh >= article.box.bottom - 1) {
       const now = await locateArticle(page);
       if (now && now.box.bottom > article.box.bottom + 1) {
         article = now;
