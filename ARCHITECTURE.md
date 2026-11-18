@@ -92,6 +92,33 @@ export async function locateArticle(page)
 export async function screenShare(page, article, adBoxes, blocker)   // -> ScreenShare
 export async function measureStructure(page, article, walk)          // -> StructureFacts
 //    walk: { scroll_screens, continue_buttons, pages, end_unclear }
+
+// A "continue reading" button that hides part of the article, or a link to its next page.
+export async function findContinue(page, article)
+// -> { purpose: 'continue'|'next_page', label, selector } | null
+
+// Headings and labels of the blocks that follow the article's last paragraph.
+export async function afterArticle(page, article)     // -> string[]  (at most 8, 80 characters each)
+
+// A point on plain text in a paragraph near the middle of the article, not on a link.
+export async function bodyTapPoint(page, article)     // -> { x, y } | null   (viewport coordinates)
+```
+
+### `src/detect/signals.mjs`
+
+```js
+// Read what src/inpage/init.js recorded on the page.
+export async function nativeAsks(page)     // -> { notification, install }
+export async function readSpeed(page)      // -> SpeedFacts (throttled is filled in by the caller)
+export async function openedElsewhere(page)
+// -> { new_tab, navigated }   since the last call; counts window.open and top-level navigations
+```
+
+### `src/ids.mjs`
+
+```js
+export function fileId(id)        // -> a file-safe, unique name for a site id
+export function shardOf(id, n)    // -> 0..n-1, stable across runs and machines
 ```
 
 ### `src/detect/overlays.mjs`
@@ -108,7 +135,6 @@ export async function findBlocker(page, article)
 //    }
 
 export async function tapButton(page, blocker, index)     // taps it; resolves when the page settles
-export async function nativeAsks(page)                    // -> { notification, install }
 ```
 
 ### `src/detect/ads.mjs`
@@ -213,9 +239,9 @@ reading-check collect --out <dir>         build results.jsonl and index.html fro
 --out <dir>              output folder (default: out)
 --agent <text>           user agent suffix (default names this tool and links this repository)
 --agent-token <token>    robots.txt product token (default: mera-news-reading-check)
---proxy <url>            HTTP proxy; may contain {country}
---proxy-fallback <url>   proxy for countries not in --proxy-countries
---proxy-countries <a,b>  countries the {country} proxy serves
+--proxy <url>            HTTP proxy; may contain {country}       (or READING_CHECK_PROXY)
+--proxy-fallback <url>   proxy for countries not in --proxy-countries   (or READING_CHECK_PROXY_FALLBACK)
+--proxy-countries <a,b>  countries the {country} proxy serves    (or READING_CHECK_PROXY_COUNTRIES)
 --no-translate-pass      skip the Google Translate pass
 --max-age <days>d        batch: skip sites whose result is newer than this
 --limit <n>              batch: at most n sites, never-checked first, then oldest result first
