@@ -139,7 +139,7 @@ function errorResult(site, err, decider) {
     status: 'error',
     reason: String(err?.message ?? err).slice(0, 300),
     egress: { via: 'direct', country: null, fell_back: false },
-    judged_with: { backend: decider.backend, model: decider.model, fallback_llm: false },
+    judged_with: { backend: decider.backend, model: decider.model, fallback_llm: false, by_key: {} },
     rights_reserved: false,
     visits: [],
     translation: null,

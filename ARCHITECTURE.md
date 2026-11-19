@@ -213,7 +213,15 @@ export async function translatePass(browser, url, { agent, sourceLang, shot })
 export function createDecider(env = process.env, fetchImpl = fetch)
 // -> { backend: 'hosted'|'local'|'none', model: string|null,
 //      decide(request): Promise<Answers|null>,     // null on any failure or invalid reply
-//      fallback(request): Promise<Answers|null> }  // the fallback LLM, or always null
+//      fallback(request): Promise<Answers|null>,   // the chat endpoint, or always null
+//      chatKeys: Set<string>,                      // question keys that go to the chat endpoint first
+//      chatModel(key): string|null }               // the chat model for a key
+//
+// Puts one request to both endpoints: chatKeys to the chat endpoint and the rest to the decisions
+// endpoint, at once; a part with no usable answer is put to the other endpoint. A decider with no
+// chatKeys (a test's fake) is asked decide first, then fallback.
+export async function answer(decider, request)
+// -> { answers: Answers|null, by: { [key]: 'decision'|'llm' }, models: { [key]: string|null } }
 //
 // request: { state, questions: { [key]: Question }, images?: string[] }   (System One shape)
 // Question: { type: 'choice', instructions, criteria: { [option]: description } }
@@ -232,6 +240,10 @@ export function createDecider(env = process.env, fetchImpl = fetch)
 //   DECISIONS_API_KEY   bearer key, when the server needs one.
 //   DECISIONS_IMAGES    "1" when the model reads images; screenshots are then sent with the state.
 //   FALLBACK_LLM_URL, FALLBACK_LLM_MODEL, FALLBACK_LLM_API_KEY   optional, OpenAI-compatible chat.
+//                       The chat model is asked for {"key": {"answer": ..., "confidence": 0 to 1}};
+//                       a bare answer is taken at confidence 0.6. One request per model, 45 s each.
+//   DECISIONS_CHAT_KEYS    comma-separated question keys that go to the chat endpoint first.
+//   DECISIONS_CHAT_MODELS  JSON { key: model }: the chat model per key, FALLBACK_LLM_MODEL otherwise.
 ```
 
 ### `src/questions.mjs`
@@ -262,10 +274,11 @@ export async function checkSite({ browser, site, agent, decider, options })
 // options: { outDir, proxy, proxyFallback, proxyCountries, translatePass = true, max = 3,
 //            fetchText, recordDir }
 // recordDir (DECISIONS_RECORD): when set, every request put to a model is written there as
-// <site>-<visit>-<n>-<step>.json: { site, visit, step, questions, state, answers, by, images },
-// with the pictures it was sent copied beside it under the names in `images`. `by` is
-// 'decision', 'llm' or, when no model answered, 'rule'. Nothing is written for a page that
-// reserves its rights.
+// <site>-<visit>-<n>-<step>.json: { site, visit, step, questions, state, answers, by, by_key,
+// models, images }, with the pictures it was sent copied beside it under the names in `images`.
+// `by_key` and `models` say which endpoint ('decision' or 'llm') and which model answered each
+// key; `by` is 'decision', 'llm' or, when no model answered, 'rule'. Nothing is written for a
+// page that reserves its rights.
 // fetchText defaults to the session's own HTTP client.
 // Throws ProxyUnavailable when the proxy itself fails (HTTP 407 or a tunnel error).
 export class ProxyUnavailable extends Error {}
@@ -331,7 +344,7 @@ For each article, in order. A screenshot is taken at every step named in bracket
    digits is a count.
 2. Wait 2 s [arrive_2s], then to 6 s [arrive_6s]. Record what the first screen holds.
 3. While something covers the article: record it [blocked_N], choose a button (a rule first, then
-   the decision model, then the fallback LLM), tap it, record the result [cleared_N]. At most 3
+   the model set for the question, then the other endpoint), tap it, record the result [cleared_N]. At most 3
    taps per blocker and 6 per visit. A consent notice with no way to refuse is accepted when the
    kind and the control are sure (a known platform's own accept control, or a model sure of both),
    and the control is not a link to another address. A control that was tapped and left its box

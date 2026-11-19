@@ -9,6 +9,7 @@ import { readPaywall } from './detect/paywall.mjs';
 import { nativeAsks, openedElsewhere, readSpeed } from './detect/signals.mjs';
 import { afterArticle, bodyTapPoint, findContinue, locateArticle, measureStructure, screenShare } from './detect/structure.mjs';
 import { staticChecks, translatePass } from './detect/translation.mjs';
+import { answer } from './decide.mjs';
 import { fileId } from './ids.mjs';
 import { blockerRequest, endRequest, readBlocker, readEnd } from './questions.mjs';
 
@@ -68,22 +69,22 @@ async function record(s, request, reply, at) {
     await copyFile(file, path.join(s.recordDir, name));
     images.push(name);
   }
-  const kept = { site: s.site.id, visit: at.visit, step: at.step, questions: request.questions, state: request.state, answers: reply.answers, by: reply.by, images };
+  const kept = { site: s.site.id, visit: at.visit, step: at.step, questions: request.questions, state: request.state, answers: reply.answers, by: reply.by, by_key: reply.by_key, models: reply.models, images };
   await writeFile(path.join(s.recordDir, `${base}.json`), JSON.stringify(kept, null, 2));
 }
 
-// The decision model, then the fallback LLM. A page that reserves rights is sent to neither, and
-// nothing of it is recorded. `at`: the visit's number and the step the question belongs to.
+// Each question goes to the endpoint set for its key, then to the other one. A page that reserves
+// rights is sent to neither, and nothing of it is recorded. `at`: the visit's number and the
+// step the question belongs to. `by_key` says who answered each key, and `by` who answered a
+// key that got no answer of its own: the decision model when it answered any, else the chat model.
 async function ask(s, request, at) {
-  if (s.reserved) return { answers: null, by: 'rule' };
-  let answers = s.decider.backend === 'none' ? null : await s.decider.decide(request);
-  let by = 'decision';
-  if (!answers) {
-    answers = await s.decider.fallback(request);
-    if (answers) s.usedLlm = true;
-    by = answers ? 'llm' : 'rule';
-  }
-  const reply = { answers, by };
+  if (s.reserved) return { answers: null, by: 'rule', by_key: {} };
+  const { answers, by: by_key, models } = await answer(s.decider, request);
+  const who = Object.values(by_key);
+  if (who.includes('llm')) s.usedLlm = true;
+  const asked = s.result.judged_with.by_key;
+  for (const key of Object.keys(request.questions)) asked[key] = models[key] ?? asked[key] ?? null;
+  const reply = { answers, by: who.includes('decision') ? 'decision' : who.includes('llm') ? 'llm' : 'rule', by_key, models };
   if (s.recordDir) await record(s, request, reply, at).catch((error) => console.error(`DECISIONS_RECORD: ${firstLine(error)}`));
   return reply;
 }
@@ -217,11 +218,11 @@ async function visit(s, v, index, moved = null) {
 
   async function judge(found, image, step) {
     let read = null;
-    let by = 'rule';
+    let by = () => 'rule';
     if (found.rule_kind == null || found.rule_button == null) {
       const request = { ...blockerRequest(found, { lang: article?.lang ?? null }), ...(image && { images: [image] }) };
       const reply = await ask(s, request, { visit: index, step });
-      by = reply.by;
+      by = (key) => reply.by_key[key] ?? reply.by;
       if (reply.answers) read = readBlocker(reply.answers, found);
     }
     // No answers reads as: other, confidence 0, no button, everything low.
@@ -231,13 +232,13 @@ async function visit(s, v, index, moved = null) {
     const settled = { kind: (found.rule_kind ?? layer) != null, button: found.rule_button != null, has_reject: found.rule_has_reject != null, proceed: found.rule_proceed != null };
     return {
       kind: found.rule_kind ?? layer ?? read.kind,
-      kind_by: settled.kind ? 'rule' : by,
+      kind_by: settled.kind ? 'rule' : by('kind'),
       kind_confidence: settled.kind ? 1 : read.kind_confidence,
       has_reject: found.rule_has_reject ?? read.has_reject,
       button: found.rule_button ?? read.button,
       proceed: found.rule_proceed ?? read.proceed,
-      chosen_by: settled.button ? 'rule' : by,
-      proceed_by: settled.proceed ? 'rule' : by,
+      chosen_by: settled.button ? 'rule' : by('button'),
+      proceed_by: settled.proceed ? 'rule' : by('proceed'),
       low: read.low.filter((k) => !settled[k]),
     };
   }
@@ -588,7 +589,7 @@ async function visit(s, v, index, moved = null) {
       const read = box.trigger === 'load' ? 0 : pw.visible_chars;
       const reply = await ask(s, endRequest({ wall_text: box.text, after_article: [], lang: article?.lang ?? null, visible_chars: read }), { visit: index, step: 'wall' });
       const end = readEnd(reply.answers);
-      if (WALLS.includes(end.level) && !end.low.includes('level')) wall = { ...paywallFacts(pw, end.level, reply.by), visible_chars: read };
+      if (WALLS.includes(end.level) && !end.low.includes('level')) wall = { ...paywallFacts(pw, end.level, reply.by_key.level), visible_chars: read };
     }
     if (wall) {
       v.outcome = 'wall';
@@ -813,7 +814,7 @@ async function visit(s, v, index, moved = null) {
   // the text asks only for a free account is heard on that.
   const free = WALLS.includes(pw.rule_level) && pw.wall_text !== '' && end.level === 'signup' && !end.low.includes('level');
   if (free) level = 'signup';
-  if (level) v.paywall = paywallFacts(pw, level, answered || free ? reply.by : 'rule');
+  if (level) v.paywall = paywallFacts(pw, level, answered || free ? reply.by_key.level : 'rule');
   if (!level) low('paywall.level');
   if (end.low.includes('end_unclear')) low('structure.end_unclear');
   if (WALLS.includes(level)) {
@@ -959,7 +960,7 @@ export async function checkSite({ browser, site, agent, decider, options }) {
     checked_at: new Date().toISOString(),
     status: 'error',
     egress: { via: proxy ? 'proxy' : 'direct', country: proxy?.country ?? null, fell_back: false },
-    judged_with: { backend: decider.backend, model: decider.model, fallback_llm: false },
+    judged_with: { backend: decider.backend, model: decider.model, fallback_llm: false, by_key: {} },
     rights_reserved: false,
     visits: [],
     translation: null,

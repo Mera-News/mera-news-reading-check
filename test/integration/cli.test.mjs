@@ -62,7 +62,7 @@ test('one site from its feed, with no decision model and no proxy, gives a resul
   const text = await readFile(join(out, `${id}.json`), 'utf8');
   const result = JSON.parse(text);
   assert.equal(result.status, 'rated');
-  assert.deepEqual(result.judged_with, { backend: 'none', model: null, fallback_llm: false });
+  assert.deepEqual(result.judged_with, { backend: 'none', model: null, fallback_llm: false, by_key: { level: null, end_unclear: null } });
   assert.deepEqual(result.egress, { via: 'direct', country: null, fell_back: false });
   assert.equal(result.visits[0].url, 'https://feed.test/story');
   assert.equal(result.visits[0].outcome, 'read');

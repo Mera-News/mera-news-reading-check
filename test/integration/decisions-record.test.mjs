@@ -54,6 +54,10 @@ describe('a record of what the model was asked', () => {
     assert.deepEqual(asked.map((a) => a.step), ['blocked_1', 'end']);
     const [first, last] = asked;
     assert.deepEqual([first.site, first.visit, first.by], ['box.test', 1, 'decision']);
+    assert.deepEqual(first.by_key, { kind: 'decision', has_reject: 'decision', button: 'decision', proceed: 'decision' });
+    assert.deepEqual(first.models, { kind: 'fake', has_reject: 'fake', button: 'fake', proceed: 'fake' });
+    // The result names the model behind every question key that was asked, and null where none answered.
+    assert.deepEqual(result.judged_with, { backend: 'local', model: 'fake', fallback_llm: false, by_key: { kind: 'fake', has_reject: 'fake', button: 'fake', proceed: 'fake', level: null, end_unclear: null } });
     assert.deepEqual(Object.keys(first.questions), ['kind', 'has_reject', 'button', 'proceed']);
     assert.equal(typeof first.questions.button.instructions, 'string');
     assert.deepEqual(first.questions.button.criteria, { b0: 'Sign me up', b1: 'Not now', none: 'No control does that.' });

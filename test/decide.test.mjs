@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDecider } from '../src/decide.mjs';
+import { answer, createDecider } from '../src/decide.mjs';
 
 const request = {
   state: { text: 'hello' },
@@ -106,4 +106,99 @@ test('fallback validates against the questions', async () => {
   const part = await createDecider(env, chat('{"kind":"zz","ok":false,"lvl":0}')).fallback(request);
   assert.deepEqual(Object.keys(part), ['ok', 'lvl']);
   assert.equal(await createDecider(env, chat('nope')).fallback(request), null);
+});
+
+// One fetch for both endpoints: the decisions API answers `decisions`, the chat API answers with
+// `chat(model, keys asked)`. Either may be null for a failure. Every call is kept.
+const D_URL = 'https://h.example/d';
+const C_URL = 'https://llm.example/v1/chat/completions';
+function twoEndpoints({ decisions = good, chat = () => null }) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (url === D_URL) {
+      calls.push({ to: 'decisions', keys: Object.keys(body.questions) });
+      return new Response(JSON.stringify(decisions ?? {}), { status: decisions ? 200 : 500 });
+    }
+    const text = typeof body.messages[0].content === 'string' ? body.messages[0].content : body.messages[0].content[0].text;
+    const keys = [...text.matchAll(/Question "(\w+)"/g)].map((m) => m[1]);
+    calls.push({ to: 'chat', model: body.model, keys, text });
+    const content = chat(body.model, keys);
+    return new Response(JSON.stringify(content ? { choices: [{ message: { content: JSON.stringify(content) } }] } : {}), { status: content ? 200 : 500 });
+  };
+  return { calls, fetchImpl };
+}
+const both = { DECISIONS_URL: D_URL, DECISIONS_MODEL: 'm', FALLBACK_LLM_URL: C_URL, FALLBACK_LLM_MODEL: 'small' };
+const sure = { kind: { answer: 'b1', confidence: 0.9 }, ok: { answer: false, confidence: 0.85 }, lvl: { answer: 2, confidence: 0.7 } };
+const only = (keys) => Object.fromEntries(keys.map((k) => [k, sure[k]]));
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+
+test('a chat answer carries the confidence the model gives, and a bare answer keeps 0.6', async () => {
+  const { calls, fetchImpl } = twoEndpoints({ chat: () => ({ ...sure, lvl: 2 }) });
+  const a = await createDecider({ FALLBACK_LLM_URL: C_URL }, fetchImpl).fallback(request);
+  assert.match(calls[0].text, /"answer"/);
+  assert.match(calls[0].text, /"confidence"/);
+  assert.equal(a.kind.choice, 'b1');
+  assert.equal(a.kind.confidence, 0.9);
+  near(a.kind.probabilities.b1, 0.9);
+  near(a.kind.probabilities.a1, 0.1);
+  near(a.ok.yes, 0.15);
+  assert.equal(a.ok.confidence, 0.85);
+  assert.deepEqual(a.lvl, { type: 'score', score: 2, confidence: 0.6 });
+  // A confidence that is no number from 0 to 1 is not taken.
+  const odd = twoEndpoints({ chat: () => ({ kind: { answer: 'a1', confidence: 7 } }) });
+  assert.equal((await createDecider({ FALLBACK_LLM_URL: C_URL }, odd.fetchImpl).fallback(request)).kind.confidence, 0.6);
+});
+
+test('without DECISIONS_CHAT_KEYS the decisions endpoint is asked first and the chat endpoint only when it fails', async () => {
+  const up = twoEndpoints({ chat: (model, keys) => only(keys) });
+  const first = await answer(createDecider(both, up.fetchImpl), request);
+  assert.deepEqual(up.calls.map((c) => c.to), ['decisions']);
+  assert.deepEqual(first, { answers: expected, by: { kind: 'decision', ok: 'decision', lvl: 'decision' }, models: { kind: 'm', ok: 'm', lvl: 'm' } });
+  const down = twoEndpoints({ decisions: null, chat: (model, keys) => only(keys) });
+  const second = await answer(createDecider(both, down.fetchImpl), request);
+  assert.deepEqual(down.calls.map((c) => c.to), ['decisions', 'chat']);
+  assert.deepEqual(second.by, { kind: 'llm', ok: 'llm', lvl: 'llm' });
+  assert.deepEqual(second.models, { kind: 'small', ok: 'small', lvl: 'small' });
+  const none = await answer(createDecider({}, async () => assert.fail('no call')), request);
+  assert.deepEqual(none, { answers: null, by: {}, models: {} });
+});
+
+test('DECISIONS_CHAT_KEYS sends those keys to the chat endpoint, the rest to the decisions endpoint, and merges', async () => {
+  const { calls, fetchImpl } = twoEndpoints({ chat: (model, keys) => only(keys) });
+  const d = createDecider({ ...both, DECISIONS_CHAT_KEYS: 'kind, lvl' }, fetchImpl);
+  const got = await answer(d, request);
+  assert.deepEqual(calls.map((c) => [c.to, c.keys]).sort(), [['chat', ['kind', 'lvl']], ['decisions', ['ok']]]);
+  assert.deepEqual(got.by, { kind: 'llm', ok: 'decision', lvl: 'llm' });
+  assert.deepEqual(got.models, { kind: 'small', ok: 'm', lvl: 'small' });
+  assert.equal(got.answers.kind.choice, 'b1');
+  assert.deepEqual(got.answers.ok, expected.ok);
+  assert.deepEqual(got.answers.lvl, { type: 'score', score: 2, confidence: 0.7 });
+});
+
+test('each half falls back to the other endpoint when its own gives no usable answer', async () => {
+  const chatDown = twoEndpoints({ chat: () => null });
+  const a = await answer(createDecider({ ...both, DECISIONS_CHAT_KEYS: 'kind' }, chatDown.fetchImpl), request);
+  assert.deepEqual(chatDown.calls.map((c) => [c.to, c.keys]).sort(), [['chat', ['kind']], ['decisions', ['kind']], ['decisions', ['ok', 'lvl']]].sort());
+  assert.deepEqual(a.by, { kind: 'decision', ok: 'decision', lvl: 'decision' });
+  assert.deepEqual(a.answers, expected);
+  const decisionsDown = twoEndpoints({ decisions: null, chat: (model, keys) => only(keys) });
+  const b = await answer(createDecider({ ...both, DECISIONS_CHAT_KEYS: 'kind' }, decisionsDown.fetchImpl), request);
+  assert.deepEqual(b.by, { kind: 'llm', ok: 'llm', lvl: 'llm' });
+});
+
+test('DECISIONS_CHAT_MODELS names a chat model per key, and the others use FALLBACK_LLM_MODEL', async () => {
+  const { calls, fetchImpl } = twoEndpoints({ chat: (model, keys) => only(keys) });
+  const d = createDecider({ ...both, DECISIONS_CHAT_KEYS: 'kind,ok', DECISIONS_CHAT_MODELS: '{"kind":"big"}' }, fetchImpl);
+  const got = await answer(d, request);
+  assert.deepEqual(calls.filter((c) => c.to === 'chat').map((c) => [c.model, c.keys]).sort(), [['big', ['kind']], ['small', ['ok']]]);
+  assert.deepEqual(got.models, { kind: 'big', ok: 'small', lvl: 'm' });
+  // A value that is not JSON names no model.
+  const plain = createDecider({ ...both, DECISIONS_CHAT_KEYS: 'kind', DECISIONS_CHAT_MODELS: 'big' }, twoEndpoints({ chat: (model, keys) => only(keys) }).fetchImpl);
+  assert.equal((await answer(plain, request)).models.kind, 'small');
+});
+
+test('a decider with no routing of its own is asked as before', async () => {
+  const fake = { backend: 'local', model: 'fake', decide: async () => ({ ok: expected.ok }), fallback: async () => assert.fail('no call') };
+  assert.deepEqual(await answer(fake, request), { answers: { ok: expected.ok }, by: { ok: 'decision' }, models: { ok: 'fake' } });
 });

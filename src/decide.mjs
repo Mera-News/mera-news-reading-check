@@ -2,6 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 
 const TIMEOUT_MS = 15000;
+// A chat model writes its answer out, and one that reads a picture first takes longer still.
+const CHAT_TIMEOUT_MS = 45000;
+// What a chat answer that comes with no confidence of its own is given.
+const CHAT_CONFIDENCE = 0.6;
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 
 function isLocalHost(host) {
@@ -44,18 +48,49 @@ function normalise(a, q) {
   return null;
 }
 
-async function post(fetchImpl, url, headers, body) {
+async function post(fetchImpl, url, headers, body, timeout = TIMEOUT_MS) {
   const res = await fetchImpl(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!res.ok) return null;
   return res.json();
 }
 
 const orNull = (answers) => (Object.keys(answers).length ? answers : null);
+
+// Puts one request to a decider's two endpoints. The question keys the decider sends to the chat
+// endpoint first (`chatKeys`) go there and the others to the decisions endpoint, at the same
+// time. A half that comes back with no usable answer is put to the other endpoint.
+// -> { answers | null, by: { key: 'decision'|'llm' }, models: { key: model|null } }, the last two
+// for the keys that were answered.
+export async function answer(decider, request) {
+  const answers = {};
+  const by = {};
+  const models = {};
+  const put = async (keys, via) => {
+    if (!keys.length) return true;
+    const part = { ...request, questions: Object.fromEntries(keys.map((k) => [k, request.questions[k]])) };
+    const got = via === 'llm' ? await decider.fallback(part) : decider.backend === 'none' ? null : await decider.decide(part);
+    for (const k of keys) {
+      if (!got?.[k]) continue;
+      answers[k] = got[k];
+      by[k] = via;
+      models[k] = (via === 'llm' ? decider.chatModel?.(k) : decider.model) ?? null;
+    }
+    return Boolean(got);
+  };
+  const all = Object.keys(request.questions);
+  const chat = all.filter((k) => decider.chatKeys?.has(k));
+  const rest = all.filter((k) => !chat.includes(k));
+  await Promise.all([
+    put(chat, 'llm').then((ok) => ok || put(chat, 'decision')),
+    put(rest, 'decision').then((ok) => ok || put(rest, 'llm')),
+  ]);
+  return { answers: orNull(answers), by, models };
+}
 
 export function createDecider(env = process.env, fetchImpl = fetch) {
   const url = env.DECISIONS_URL || null;
@@ -65,6 +100,10 @@ export function createDecider(env = process.env, fetchImpl = fetch) {
     try { backend = isLocalHost(new URL(url).hostname) ? 'local' : 'hosted'; } catch { backend = 'none'; }
   }
   const sendImages = env.DECISIONS_IMAGES === '1';
+  const chatKeys = new Set((env.DECISIONS_CHAT_KEYS ?? '').split(',').map((k) => k.trim()).filter(Boolean));
+  let chatModels = {};
+  try { chatModels = JSON.parse(env.DECISIONS_CHAT_MODELS || '{}') ?? {}; } catch { chatModels = {}; }
+  const chatModel = (key) => (typeof chatModels[key] === 'string' && chatModels[key]) || env.FALLBACK_LLM_MODEL || null;
 
   async function decide(request) {
     if (backend === 'none') return null;
@@ -95,36 +134,54 @@ export function createDecider(env = process.env, fetchImpl = fetch) {
     return 'true or false';
   }
 
-  // Valid answers get a fixed confidence, because a chat model reports no probabilities.
-  function checkReply(a, q) {
+  // A chat model reports no probabilities: it is asked how sure it is of each answer, and the
+  // rest of the probability is spread over the other options. A bare answer, with no confidence
+  // or one that is no number from 0 to 1, is taken at a fixed one.
+  function checkReply(raw, q) {
+    const said = raw !== null && typeof raw === 'object' && 'answer' in raw;
+    const a = said ? raw.answer : raw;
+    const sure = said && isNum(raw.confidence) && raw.confidence >= 0 && raw.confidence <= 1 ? raw.confidence : null;
+    const confidence = sure ?? CHAT_CONFIDENCE;
     if (q.type === 'choice') {
       if (typeof a !== 'string' || !(a in q.criteria)) return null;
-      const probabilities = Object.fromEntries(Object.keys(q.criteria).map((k) => [k, k === a ? 1 : 0]));
-      return { type: 'choice', choice: a, probabilities, confidence: 0.6 };
+      const others = Object.keys(q.criteria).length - 1;
+      const probabilities = Object.fromEntries(Object.keys(q.criteria).map((k) => [k, sure === null || !others ? +(k === a) : k === a ? sure : (1 - sure) / others]));
+      return { type: 'choice', choice: a, probabilities, confidence };
     }
     if (q.type === 'score') {
       if (!Number.isInteger(a) || a < 0 || a > q.criteria.length - 1) return null;
-      return { type: 'score', score: a, confidence: 0.6 };
+      return { type: 'score', score: a, confidence };
     }
     if (typeof a !== 'boolean') return null;
-    return { type: 'noul', yes: a ? 1 : 0, confidence: 0.6 };
+    // An answer the model is less than half sure of says nothing either way.
+    const p = sure === null ? 1 : Math.max(sure, 0.5);
+    return { type: 'noul', yes: a ? p : 1 - p, confidence };
   }
 
+  // One chat request per model: the keys that share a model are asked together.
   async function fallback(request) {
     if (!env.FALLBACK_LLM_URL) return null;
+    const groups = new Map();
+    for (const key of Object.keys(request.questions)) groups.set(chatModel(key), [...(groups.get(chatModel(key)) ?? []), key]);
+    const parts = await Promise.all([...groups].map(([model, keys]) =>
+      chat(model, { ...request, questions: Object.fromEntries(keys.map((k) => [k, request.questions[k]])) })));
+    return orNull(Object.assign({}, ...parts));
+  }
+
+  async function chat(model, request) {
     try {
       const text = [
-        'Read the state and answer every question. Reply with one JSON object only, keyed by question key, with no other text.',
+        'Read the state and answer every question. Reply with one JSON object only, keyed by question key, with no other text. Give each answer as {"answer": <the answer>, "confidence": <a number from 0 to 1, how sure you are that the answer is right>}.',
         `State:\n${typeof request.state === 'string' ? request.state : JSON.stringify(request.state)}`,
         ...Object.entries(request.questions).map(([k, q]) => `Question "${k}": ${typeof q.instructions === 'string' ? q.instructions : JSON.stringify(q.instructions)}\nAnswer with ${describe(q)}.`),
       ].join('\n\n');
       const images = request.images?.length ? await dataUrls(request.images) : [];
       const content = images.length ? [{ type: 'text', text }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))] : text;
       const json = await post(fetchImpl, env.FALLBACK_LLM_URL, env.FALLBACK_LLM_API_KEY ? { authorization: `Bearer ${env.FALLBACK_LLM_API_KEY}` } : {}, {
-        ...(env.FALLBACK_LLM_MODEL && { model: env.FALLBACK_LLM_MODEL }),
+        ...(model && { model }),
         messages: [{ role: 'user', content }],
         temperature: 0,
-      });
+      }, CHAT_TIMEOUT_MS);
       const reply = json?.choices?.[0]?.message?.content;
       const raw = typeof reply === 'string' ? reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1) : '';
       const parsed = JSON.parse(raw);
@@ -133,11 +190,11 @@ export function createDecider(env = process.env, fetchImpl = fetch) {
         const a = checkReply(parsed?.[key], q);
         if (a) answers[key] = a;
       }
-      return orNull(answers);
+      return answers;
     } catch {
-      return null;
+      return {};
     }
   }
 
-  return { backend, model, decide, fallback };
+  return { backend, model, decide, fallback, chatKeys, chatModel };
 }
