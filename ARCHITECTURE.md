@@ -104,6 +104,7 @@ export async function measureStructure(page, article, walk)          // -> Struc
 export async function sidewaysScroll(page)                           // -> boolean
 
 // A "continue reading" button that hides part of the article, or a link to its next page.
+// The button is a control by its markup, or a short label the page gave a pointer cursor.
 export async function findContinue(page, article)
 // -> { purpose: 'continue'|'next_page', label, selector } | null
 
@@ -336,6 +337,20 @@ For each article, in order. A screenshot is taken at every step named in bracket
    of a visit is a touch, since some pages hold a notice back until the reader touches them. Clear any new
    blocker the same way. Tap a "continue reading" button or next-page link [continue_N] and
    count the taps.
+   Screens are measured in the page's own pixels (`innerHeight`): a page with no phone viewport is
+   laid out wide and shown small. The article's box ends where a box around it that hides its
+   overflow ends. After a tap on a box that came up, the reader scrolls again from where the page
+   was held. When the page ends before the article's box does and the article's start is behind
+   the reader, the end of the page is the end of the walk. With nothing over the article the walk
+   never ends as `could_not_clear`: a page that will not scroll (`page_does_not_scroll`), or an
+   article that is not on the page being scrolled, because it scrolls in a box of its own or its
+   box cannot be reached (`article_out_of_reach`), ends the visit as `error` with that reason.
+   A box that came up after the last scroll is cleared like any other before the end is judged.
+   At the end the article must be on screen with nothing over it; when only its last strip is in
+   view and that is covered, the check is made once more with a screen of the article in view.
+   Only what lies over the page (fixed, sticky or absolute, or shown from a closed shadow tree)
+   counts as a cover. Where the article's box holds mostly other blocks of the page's own flow,
+   the box is wrong and nothing covers it.
    At the last paragraph the paywall level comes from the page's markup and the measured text when
    they are certain. Otherwise a wall level from the model is obeyed only when the text read is cut
    (clipped, covered, or short of the length the markup declares) or short, under 1500 characters.

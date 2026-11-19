@@ -65,6 +65,8 @@
   // A handler that cancels the event shows itself on a synthetic one.
   const cancelled = (event) => !probe.dispatchEvent(event);
   const options = { bubbles: true, cancelable: true };
+  // The browser's own Event: some script libraries put a class of their own under that name.
+  const Event = Object.getPrototypeOf(UIEvent);
 
   // Hidden paragraphs are left out: a reader does not see them and Google Translate does not translate them.
   const shown = [...article.querySelectorAll('p')].filter((p) => p.checkVisibility({ visibilityProperty: true }));

@@ -239,7 +239,11 @@ function findContinue(selector) {
     const { top, bottom: edge } = clip.getBoundingClientRect();
     const ps = paras(art);
     const here = location.origin + location.pathname;
-    const near = [...clip.parentElement.querySelectorAll(CONTROL)]
+    // A control by its markup, or a short label the page itself made tappable.
+    const pointer = (el) => getComputedStyle(el).cursor === 'pointer';
+    const made = (el) => pointer(el) && !pointer(el.parentElement) && !el.closest(CONTROL) && !el.querySelector(CONTROL) && textOf(el).length <= 40;
+    const near = [...clip.parentElement.querySelectorAll('*')]
+      .filter((el) => el.matches(CONTROL) || made(el))
       .map((el) => ({ el, r: el.getBoundingClientRect() }))
       .filter(
         ({ el, r }) =>

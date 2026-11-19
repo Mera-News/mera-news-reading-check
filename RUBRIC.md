@@ -173,6 +173,9 @@ blocking overlay took more than one tap to clear or could not be cleared, or the
   still read to its end is charged by its trigger row alone. Paywall is not rated for a
   `could_not_clear` visit, because nothing was read and no wall was identified. Only a wall that was
   actually detected is scored as a wall. A wall the model is not sure of is not rated.
+  `could_not_clear` always means something stood over the article. A visit where nothing did and
+  the tool could not follow the article to its end (the page would not scroll, or the article was
+  not on the page being scrolled) is an `error` visit with a reason and carries no score.
 - **Speed.** Load time, layout shift and tap response are measured in a slowed-down test browser
   that may sit behind a proxy. They are reported as diagnostics and never scored.
 - **Not rated.** A site with no result has a reason and no score:

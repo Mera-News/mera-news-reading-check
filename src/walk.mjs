@@ -70,22 +70,49 @@ const headlineVisible = (page, headline) => page.evaluate((wanted) => {
   return Boolean(top) && (el.contains(top) || top.contains(el));
 }, headline);
 
-// Whether any of the article is on screen with nothing on top of it. Null when the article is
-// not in view at all, or cannot be found.
+// Whether any of the article is on screen with nothing on top of it. False when what lies over
+// the page hides it. Null when the article is not in view at all, cannot be found, or its box
+// holds mostly other blocks of the page's own flow: the box is then wrong, and nothing covers it.
 const articleExposed = (page, selector) => page.evaluate((sel) => {
   const art = sel ? document.querySelector(sel) : null;
   if (!art) return null;
   const r = art.getBoundingClientRect();
   const box = { top: Math.max(0, r.top), bottom: Math.min(innerHeight, r.bottom), left: Math.max(0, r.left), right: Math.min(innerWidth, r.right) };
   if (box.bottom - box.top < 1 || box.right - box.left < 1) return null;
+  // Taken out of the page's flow, or shown by something the page does not let in (a closed shadow tree).
+  const lifted = (el, x, y) => {
+    const at = el.getBoundingClientRect();
+    if (x < at.left || x > at.right || y < at.top || y > at.bottom) return true;
+    for (let n = el; n && n !== document.body; n = n.parentElement) if (/fixed|sticky|absolute/.test(getComputedStyle(n).position)) return true;
+    return false;
+  };
+  let covered = 0;
+  let other = 0;
   for (let row = 0; row < 12; row++) {
     for (let col = 0; col < 4; col++) {
-      const top = document.elementFromPoint(box.left + ((col + 0.5) * (box.right - box.left)) / 4, box.top + ((row + 0.5) * (box.bottom - box.top)) / 12);
+      const x = box.left + ((col + 0.5) * (box.right - box.left)) / 4;
+      const y = box.top + ((row + 0.5) * (box.bottom - box.top)) / 12;
+      const top = document.elementFromPoint(x, y);
       if (top && art.contains(top)) return true;
+      if (top && lifted(top, x, y)) covered++;
+      else other++;
     }
   }
-  return false;
+  return covered > other ? false : null;
 }, selector).catch(() => null);
+
+// The article's box as far as a reader can get down it: a box around the article that hides its
+// overflow cuts it short. `inner`: the article scrolls inside a box of its own, not with the page.
+const reach = (page, article) => (article ? page.evaluate((article) => {
+  let { bottom } = article.box;
+  let inner = false;
+  for (let el = document.querySelector(article.selector)?.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+    const flow = getComputedStyle(el).overflowY;
+    if (/hidden|clip/.test(flow)) bottom = Math.min(bottom, el.getBoundingClientRect().bottom + scrollY);
+    if (/auto|scroll|overlay/.test(flow) && el.scrollHeight > el.clientHeight + 1) inner = true;
+  }
+  return { ...article, box: { ...article.box, bottom }, inner };
+}, article).catch(() => article) : null);
 
 // The article of a page the ruler finds too short to measure (a story of a sentence or two, or
 // one told in pictures): the box the page itself marks as the article, next to its headline.
@@ -122,14 +149,15 @@ const markedArticle = (page, wide = false) => page.evaluate((wide) => {
 async function visit(s, v, index, moved = null) {
   const { page } = s.session;
   const size = page.viewportSize();
-  const vh = size.height;
+  // A page with no phone viewport is laid out wide and shown small: its screen is taller than the phone's, in its own pixels.
+  let vh = size.height;
   const settle = (ms) => page.waitForTimeout(Math.max(0, ms));
   const low = (name) => { if (!v.low_confidence.includes(name)) v.low_confidence.push(name); };
   const readTaps = () => v.taps.filter((t) => t.purpose !== 'body_tap').length;
   const closeNewTabs = () => Promise.all(page.context().pages().filter((p) => p !== page).map((p) => p.close().catch(() => {})));
   let article = null;
   // The marked box stands in only while the ruler has found no article on this page.
-  const locate = async () => (await locateArticle(page)) ?? (article && !article.marked ? null : markedArticle(page));
+  const locate = async () => reach(page, (await locateArticle(page)) ?? (article && !article.marked ? null : await markedArticle(page)));
   // The page that loaded is not the article: a tap that leads elsewhere may be the way to it.
   let gate = false;
   // Where the boxes left in place sit and how big they are: what they show may change.
@@ -172,7 +200,7 @@ async function visit(s, v, index, moved = null) {
   // One swipe up the middle of the screen. A page that does not move is scrolled by the caller.
   const touchScroll = (by) => page.context().newCDPSession(page)
     .then((cdp) => cdp.send('Input.synthesizeScrollGesture', {
-      x: size.width / 2, y: vh * 0.9, yDistance: -by, speed: 2400, preventFling: true, gestureSourceType: 'touch',
+      x: size.width / 2, y: size.height * 0.9, yDistance: -by, speed: 2400, preventFling: true, gestureSourceType: 'touch',
     }).finally(() => cdp.detach()))
     .catch(() => {});
 
@@ -311,7 +339,7 @@ async function visit(s, v, index, moved = null) {
   // Evidence for a person checking the result: the whole page once per visit, at most FULL_SCREENS screens tall.
   async function wholePage() {
     const height = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
-    const clip = height > vh * FULL_SCREENS ? { x: 0, y: 0, width: size.width, height: vh * FULL_SCREENS } : undefined;
+    const clip = height > size.height * FULL_SCREENS ? { x: 0, y: 0, width: size.width, height: size.height * FULL_SCREENS } : undefined;
     await shot('full', 'Whole page', { fullPage: true, ...(clip && { clip }) });
   }
 
@@ -413,13 +441,16 @@ async function visit(s, v, index, moved = null) {
   // 3. Whatever covers the article at load.
   if (!(await clear('load'))) return stuck();
   // Marked as an article, but no article can be found once the page is clear.
-  article ??= (await locate()) ?? (await markedArticle(page, true));
+  article ??= (await locate()) ?? (await reach(page, await markedArticle(page, true)));
   if (!article) return stuck('error', 'article_not_found');
   if (article.marked) low('article');
 
   // 4. Scroll to the last paragraph.
   await shot('start', 'Start of the article');
+  vh = await page.evaluate(() => innerHeight);
   let scrolled = 0;
+  // Where the page ended, when it ended before the article's box did.
+  let pageEnd = Infinity;
   let continues = 0;
   let pages = 1;
   let middle = false;
@@ -427,6 +458,8 @@ async function visit(s, v, index, moved = null) {
   for (let step = 0; ; step++) {
     if (step > MAX_SCROLLS) throw new Error('article_end_not_found');
     const y = await page.evaluate(() => scrollY);
+    // A page can cut the article short once the reader is on their way down it.
+    article = await reach(page, article);
     if (!middle && y + vh / 2 >= (article.box.top + article.box.bottom) / 2) {
       middle = true;
       await shot('middle', 'Middle of the article');
@@ -454,32 +487,56 @@ async function visit(s, v, index, moved = null) {
       // A tap that showed no more of the article is the tool's miss, not the page's button.
       if (!next || (more.purpose === 'continue' && next.box.bottom <= article.box.bottom + 1)) break;
       v.taps.push({ step: shotStep, purpose: more.purpose, label: more.label.slice(0, 80), chosen_by: 'rule' });
+      lastY = -1;
       if (more.purpose === 'continue') {
         continues++;
       } else {
         pages++;
         scrolled += article.box.bottom - article.box.top;
-        lastY = -1;
       }
       article = next;
       if (!(await clear('scroll'))) return stuck();
       continue;
     }
-    // The page will not scroll any further and the last paragraph is still below.
-    if (y === lastY) return stuck();
+    // The page will not scroll any further and the end of the article's box is still below. With
+    // no box left in place this is never the page's fault.
+    if (y === lastY) {
+      if (v.blockers.some((b) => !b.cleared)) return stuck();
+      const ended = y + vh >= (await page.evaluate(() => document.scrollingElement.scrollHeight)) - 1;
+      if (!ended) return stuck('error', 'page_does_not_scroll');
+      // The article is not on the page the reader scrolled: what they saw cannot be told.
+      if (article.inner || article.box.top >= y + vh) return stuck('error', 'article_out_of_reach');
+      // The reader is at the end of the page with the article's start behind them: that is as far as it goes.
+      pageEnd = y + vh;
+      break;
+    }
     lastY = y;
     // The first scroll is a real touch: some pages hold a notice back until the reader touches them.
-    if (step === 0) await touchScroll(vh * 0.8);
+    if (step === 0) await touchScroll(size.height * 0.8);
     if (step > 0 || (await page.evaluate(() => scrollY)) === y) await page.evaluate((by) => scrollBy(0, by), vh * 0.8);
     await settle(400);
+    const taps = v.taps.length;
     if (!(await clear('scroll'))) return stuck();
+    // A box that came up can hold the page where it was: after a tap on it the reader scrolls again.
+    if (v.taps.length > taps) lastY = -1;
   }
-  scrolled += article.box.bottom - article.box.top;
+  // No part of the article's box can be reached: it is not what the reader read.
+  if (article.box.bottom <= article.box.top) return stuck('error', 'article_out_of_reach');
+  scrolled += Math.min(article.box.bottom, pageEnd) - article.box.top;
   await shot('end', 'End of the article');
+  // A box that came up after the last scroll is cleared like any other.
+  if (!(await clear('scroll'))) return stuck();
   // Read means the article was on screen at its end: nothing still over more than half the
   // screen, and nothing the tool cannot see standing over the text.
   const over = await findBlocker(page, article);
-  if ((over && over.largest > 0.5 && !(await inPage(over))) || (await articleExposed(page, article.selector)) === false) return stuck();
+  let exposed = await articleExposed(page, article.selector);
+  if (exposed === false) {
+    // The last strip of the article can lie wholly under the page's own bars. Look again with a screen of it in view.
+    await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), article.box.bottom - vh);
+    await settle(400);
+    exposed = await articleExposed(page, article.selector);
+  }
+  if ((over && over.largest > 0.5 && !(await inPage(over))) || exposed === false) return stuck();
 
   const pw = await readPaywall(page, article);
   const reply = await ask(s, endRequest({ wall_text: pw.wall_text, after_article: await afterArticle(page, article), lang: article.lang, visible_chars: pw.visible_chars }));
