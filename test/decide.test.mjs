@@ -215,7 +215,3 @@ test('a chat key that got no usable answer is put to the decisions endpoint, tho
   const b = await answer(createDecider({ ...both, DECISIONS_CHAT_KEYS: 'kind,ok' }, half.fetchImpl), request);
   assert.deepEqual(b.by, { kind: 'decision', ok: 'llm', lvl: 'decision' });
 });
-  const c = await answer(createDecider(both, short.fetchImpl), request);
-  assert.deepEqual(c.by, { kind: 'decision', ok: 'decision', lvl: 'llm' });
-  assert.deepEqual(short.calls.map((x) => [x.to, x.keys]), [['decisions', ['kind', 'ok', 'lvl']], ['chat', ['lvl']]]);
-});
