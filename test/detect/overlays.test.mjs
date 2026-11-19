@@ -22,6 +22,11 @@ const pages = {
     `${ARTICLE}<div style="position:absolute;top:400px;left:60px;width:290px;height:120px;background:#fff"><p>Sign in to go on</p><button>Sign in</button></div>`,
     'body{overflow:hidden}',
   ),
+  // The body is clipped but the root scrolls, so the page is not locked: an absolute box is page content.
+  'http://site.test/body-clipped': doc(
+    `${ARTICLE}<div style="position:absolute;top:60px;left:0;width:100%;height:600px;background:#dde"><p>Advertisement</p><a href="/buy">Learn more</a></div>`,
+    'html{overflow-y:scroll}body{overflow:hidden}',
+  ),
   'http://site.test/dialog-in-flow': doc(`<div role="dialog" style="position:relative;border:1px solid #ccc;height:700px"><h3>So you liked that story</h3><a href="/subscribe">Subscribe</a></div>${ARTICLE}`),
   'http://site.test/shadow': doc(`${ARTICLE}<div id="host"></div><script>
     document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
@@ -100,6 +105,10 @@ test('an overlay inside an iframe is found with its buttons', async () => {
 
 test('a frame in the page flow is not an overlay, however much of it its content fills', async () => {
   assert.equal(await open('inflow'), null);
+});
+
+test('a clipped body under a scrolling root does not lock the page', async () => {
+  assert.equal(await open('body-clipped'), null);
 });
 
 test('a scroll-locked page with a centred box is found', async () => {

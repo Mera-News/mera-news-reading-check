@@ -10,7 +10,8 @@
   try { art = article ? document.querySelector(article) : null; } catch {}
 
   const clipped = (el) => /hidden|clip/.test(getComputedStyle(el).overflowY);
-  const locked = clipped(html) || clipped(body);
+  // The body's overflow reaches the viewport only when the root's own is visible.
+  const locked = clipped(html) || (getComputedStyle(html).overflowY === 'visible' && clipped(body));
   const shown = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
 
   const BAR = 'header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]';
