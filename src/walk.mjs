@@ -89,13 +89,19 @@ const articleExposed = (page, selector) => page.evaluate((sel) => {
     for (let n = el; n && n !== document.body; n = n.parentElement) if (/fixed|sticky|absolute/.test(getComputedStyle(n).position)) return true;
     return false;
   };
+  // An element with nothing in it and nothing drawn hides nothing from the reader.
+  const unseen = (el) => {
+    const s = getComputedStyle(el);
+    return !el.childNodes.length && !el.shadowRoot && !/^(IMG|IFRAME|VIDEO|CANVAS|SVG|INPUT|OBJECT|EMBED)$/i.test(el.tagName) && s.backgroundImage === 'none'
+      && (s.backgroundColor === 'transparent' || Number(s.backgroundColor.match(/^rgba\(.*,\s*([\d.]+)\)$/)?.[1] ?? 1) < 0.05);
+  };
   let covered = 0;
   let other = 0;
   for (let row = 0; row < 12; row++) {
     for (let col = 0; col < 4; col++) {
       const x = box.left + ((col + 0.5) * (box.right - box.left)) / 4;
       const y = box.top + ((row + 0.5) * (box.bottom - box.top)) / 12;
-      const top = document.elementFromPoint(x, y);
+      const top = document.elementsFromPoint(x, y).find((el) => !unseen(el));
       if (top && art.contains(top)) return true;
       if (top && lifted(top, x, y)) covered++;
       else other++;
@@ -261,8 +267,9 @@ async function visit(s, v, index, moved = null) {
     };
     // The page was opened again just now, to be rid of a box a refusal put up.
     let orphan = false;
-    // The last thing done was a tap.
+    // The last thing done was a tap, and the box it was made on.
     let fresh = false;
+    let tapped = null;
     // The last tap was a refusal, and the page has been opened again after one that led nowhere.
     let refusing = false;
     let reopened = false;
@@ -278,6 +285,13 @@ async function visit(s, v, index, moved = null) {
       orphan = false;
       if (!found) break;
       const text = found.text.slice(0, 500);
+      // The box that was just tapped is still up: it may be on its way out. Look once more
+      // before anything is tapped again.
+      if (fresh && text && text.slice(0, 80) === tapped) {
+        fresh = false;
+        await settle(1500);
+        continue;
+      }
       // Two boxes with no text are not known to be one box.
       const same = (b) => text !== '' && b.text.slice(0, 80) === text.slice(0, 80);
       // One that was left in place earlier is not judged or tapped again.
@@ -404,6 +418,7 @@ async function visit(s, v, index, moved = null) {
       const from = place();
       tried.push(mark(button));
       fresh = true;
+      tapped = text.slice(0, 80);
       refusing = !accept;
       // A tap can send the reader to another page some time after it: on a slow line the page
       // that was tapped stays up until the next one answers.

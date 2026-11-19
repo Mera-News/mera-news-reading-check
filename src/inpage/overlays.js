@@ -13,7 +13,17 @@
   // The body's overflow reaches the viewport only when the root's own is visible. A body that
   // hides more than it shows cuts the page short wherever the scrolling is done.
   const locked = clipped(html) || (clipped(body) && (getComputedStyle(html).overflowY === 'visible' || body.scrollHeight > body.clientHeight + 1));
+  // An element with nothing in it and nothing drawn shows the reader nothing, whatever it lies over.
+  const empty = (el) => {
+    if (el.childNodes.length || el.shadowRoot || /^(IMG|IFRAME|VIDEO|CANVAS|SVG|INPUT|OBJECT|EMBED)$/i.test(el.tagName)) return false;
+    const s = getComputedStyle(el);
+    const alpha = s.backgroundColor === 'transparent' ? 0 : Number(s.backgroundColor.match(/^rgba\(.*,\s*([\d.]+)\)$/)?.[1] ?? 1);
+    return alpha < 0.05 && s.backgroundImage === 'none' && s.backdropFilter === 'none' && parseFloat(s.borderTopWidth) === 0
+      && ['::before', '::after'].every((p) => getComputedStyle(el, p).content === 'none');
+  };
   const shown = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  // It still takes the touch: only what covers the page is judged by what can be seen.
+  const seen = (el) => shown(el) && !empty(el);
 
   const BAR = 'header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]';
   const MODAL = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
@@ -27,6 +37,15 @@
     return s.content !== 'none' && s.display !== 'none' && s.position === 'fixed';
   });
 
+  // Lifted boxes that stand apart on screen from the lifted box their markup is in.
+  const apart = new Set();
+  const touching = (a, b) => {
+    const p = a.getBoundingClientRect();
+    const q = b.getBoundingClientRect();
+    return Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1;
+  };
+  // Whether root r is part of root o.
+  const holds = (o, r) => o === r || (o.contains(r) && !apart.has(r));
   // The outermost fixed, sticky or modal ancestor of el, or null when el is ordinary page content.
   const rootOf = (el) => {
     let root = null;
@@ -42,14 +61,18 @@
       // A box outside the body is in no flow of the page.
       const lifted = pos === 'fixed' || pos === 'sticky' || (pos === 'absolute' && (locked || n.matches(MODAL) || n.parentElement === html)) || n.matches(':modal');
       // Inside the article only a fixed box counts: a sticky figure is still the article.
-      if (lifted && !(art && art.contains(n) && pos !== 'fixed')) root = n;
+      if (lifted && !(art && art.contains(n) && pos !== 'fixed')) {
+        // A lifted box shown wholly outside the lifted box that holds it in the markup is a box of its own.
+        if (root && !touching(root, n)) apart.add(root);
+        else root = n;
+      }
     }
     if (!root) return null;
     if (root.closest(BAR) && root.getBoundingClientRect().height <= vh * 0.25) return null;
     return root;
   };
   // What a reader sees at a point, looking inside open shadow trees.
-  const topAt = (x, y) => {
+  const topAt = (x, y, shown = seen) => {
     let el = document.elementsFromPoint(x, y).find(shown);
     for (let tree = el?.shadowRoot; tree; tree = el.shadowRoot) {
       const inner = tree.elementsFromPoint(x, y).find((n) => tree.contains(n) && shown(n));
@@ -86,7 +109,7 @@
     let sheet = null;
     if (el && !(art && (art.contains(el) || el.contains(art)))) {
       for (const n of el.getRootNode().elementsFromPoint(x, y)) {
-        if (!shown(n) || n.contains(el) || root?.contains(n)) continue;
+        if (!seen(n) || n.contains(el) || root?.contains(n)) continue;
         if (n === body || n === html || (art && (n.contains(art) || art.contains(n)))) break;
         sheet = rootOf(n);
         if (sheet) break;
@@ -126,7 +149,7 @@
   const touch = (el, r) => [[0.5, 0.5], [0.85, 0.5], [0.15, 0.5], [0.5, 0.2], [0.5, 0.8]]
     .map(([fx, fy]) => [Math.min(vw - 1, Math.max(0, r.left + r.width * fx)), Math.min(vh - 1, Math.max(0, r.top + r.height * fy))])
     .find(([x, y]) => {
-      const top = topAt(x, y);
+      const top = topAt(x, y, shown);
       for (let n = top; n; n = n.parentNode ?? n.host) if (n === el) return true;
       return !!top && veils(top, r);
     }) ?? null;
@@ -142,8 +165,11 @@
   const elements = [];
   const buttons = [];
   const texts = [];
+  // What lies over the controls that no touch reaches.
+  const inTheWay = [];
   // `box`: the overlay el is in, and `root` its element.
   const visit = (el, box, root) => {
+    if (el !== root && apart.has(el)) return;
     const r = el.getBoundingClientRect();
     const onScreen = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw && shown(el);
     // A box marked as a button that holds controls of its own is their holder, not one of them.
@@ -178,7 +204,11 @@
         && r.top - box.top < Math.max(64, box.height * 0.15) && box.right - r.right < Math.max(64, box.width * 0.15)
         && r.top > box.top - 24 && r.right < box.right + 24 && pointer() && !!at;
       // A control that lies under another box cannot be tapped: it is not listed.
-      if ((control || plain) && !at) return;
+      if ((control || plain) && !at) {
+        const over = topAt(Math.min(vw - 1, Math.max(0, r.left + r.width / 2)), Math.min(vh - 1, Math.max(0, r.top + r.height / 2)), shown);
+        if (over) inTheWay.push(over);
+        return;
+      }
       if (control || plain || corner || (close && clickSized)) {
         elements.push(el);
         buttons.push({
@@ -203,19 +233,31 @@
     }
   };
   // Nested roots are reached through their outermost one.
-  const outer = [...roots].filter((r) => ![...roots].some((o) => o !== r && o.contains(r)));
+  const outer = [...roots].filter((r) => ![...roots].some((o) => o !== r && holds(o, r)));
   // Boxes are counted one by one: three thin bars are not one overlay. Where one box is an
   // overlay by itself, the thin ones beside it are left out of its text and controls.
   // A box that stands on a sheet is one overlay with it, not a bar beside it: its points count
   // for the sheet, and its text and controls are read with the sheet's.
-  const share = (o) => hits.filter((h) => whole || (h.root && (o.contains(h.root) || (h.sheet && o.contains(h.sheet))))).length;
+  const share = (o) => hits.filter((h) => whole || (h.root && (holds(o, h.root) || (h.sheet && holds(o, h.sheet))))).length;
   const largest = Math.max(0, ...outer.map(share));
   const big = outer.filter((o) => share(o) > points.length * 0.3);
-  const onBig = outer.filter((o) => !big.includes(o) && hits.some((h) => h.sheet && o.contains(h.root) && big.some((g) => g.contains(h.sheet))));
-  const used = big.length ? [...big, ...onBig] : outer;
-  for (const root of used) {
+  const onBig = outer.filter((o) => !big.includes(o) && hits.some((h) => h.sheet && holds(o, h.root) && big.some((g) => holds(g, h.sheet))));
+  // Of the boxes that stand on a big one's sheet, a thin bar is the site's own bar or another
+  // notice with a way out of its own, unless it holds most of the words. Its text and controls
+  // are left out, so its close mark is never taken for the big box's. Only a bar that lies over
+  // a control of the others is in the reader's way and is read with them.
+  const words = (o) => clean(o.innerText).length;
+  const main = [...big, ...onBig].reduce((a, o) => (a && words(a) >= words(o) ? a : o), null);
+  const aside = big.length ? onBig.filter((o) => o !== main && o.getBoundingClientRect().height <= vh * 0.25) : [];
+  const used = big.length ? [...big, ...onBig.filter((o) => !aside.includes(o))] : outer;
+  for (const root of [...used]) {
     texts.unshift(clean(root.innerText));
     visit(root, whole ? { top: 0, right: vw, width: vw, height: vh } : root.getBoundingClientRect(), root);
+  }
+  for (const bar of aside.filter((o) => inTheWay.some((n) => o.contains(n)))) {
+    used.push(bar);
+    texts.unshift(clean(bar.innerText));
+    visit(bar, bar.getBoundingClientRect(), bar);
   }
 
   // Google's anchor ad folds away by a grip drawn in a closed shadow tree, which no scan reaches:
@@ -224,7 +266,7 @@
     if (!used.some((o) => o.contains(host))) continue;
     const r = host.getBoundingClientRect();
     const x = r.left + 28;
-    const y = [r.top + 12, r.top - 12].find((at) => at > 0 && at < vh && topAt(x, at) === host);
+    const y = [r.top + 12, r.top - 12].find((at) => at > 0 && at < vh && topAt(x, at, shown) === host);
     if (y == null) continue;
     elements.push(host);
     buttons.push({
@@ -238,7 +280,7 @@
 
   return {
     covered: hits.map((h) => h.on),
-    kept: hits.map((h) => whole || (!!h.root && used.some((o) => o.contains(h.root)))),
+    kept: hits.map((h) => whole || (!!h.root && used.some((o) => holds(o, h.root)))),
     largest,
     // Of the lifted boxes: one laid on a sheet may move with the page while its sheet stays.
     // A box that draws its own sheet stays with the screen wherever the box itself is.

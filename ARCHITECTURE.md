@@ -349,6 +349,13 @@ For each article, in order. A screenshot is taken at every step named in bracket
    against links. A control below the visible part of a box that scrolls inside itself is listed,
    and the box is scrolled to it before the tap. A control under an empty sheet of its own size
    that shows a pointer is tapped through the sheet.
+   A thin bar (a quarter of the screen or less) that only stands on a big box's sheet is the
+   site's own bar or another notice: its text and controls are left out of the big box unless it
+   holds most of the words or lies over one of the box's controls, so its close mark is never
+   taken for the box's and its tap is never charged to the box. A lifted box shown wholly outside
+   the lifted box that holds it in the markup is a box of its own. An element with nothing in it
+   and nothing drawn covers nothing, though it still takes the touch. A box still up right after
+   a tap on it is looked at once more 1.5 s later before anything is tapped again.
    A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
    the page or still covers the article at the end, unless a wall was detected, in which case it
    is `wall`. A wall is detected by the page's markup and measured text, or, when a box left
