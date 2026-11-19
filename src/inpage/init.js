@@ -35,6 +35,16 @@
 
     window.addEventListener('beforeinstallprompt', () => { s.install = true; });
 
+    // A closed shadow tree cannot be seen into. Its host is remembered, so that an element which
+    // looks empty and holds one is not taken for nothing.
+    const hosts = new WeakSet();
+    s.hosts = hosts;
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (...args) {
+      try { hosts.add(this); } catch {}
+      return attach.apply(this, args);
+    };
+
     if (window.top !== window) return;
 
     // Fires only for navigations the page starts, not for the browser's own.

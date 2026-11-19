@@ -92,7 +92,7 @@ const articleExposed = (page, selector) => page.evaluate((sel) => {
   // An element with nothing in it and nothing drawn hides nothing from the reader.
   const unseen = (el) => {
     const s = getComputedStyle(el);
-    return !el.childNodes.length && !el.shadowRoot && !/^(IMG|IFRAME|VIDEO|CANVAS|SVG|INPUT|OBJECT|EMBED)$/i.test(el.tagName) && s.backgroundImage === 'none'
+    return !el.childNodes.length && !el.shadowRoot && !window.__readingCheck?.hosts?.has(el) && !/^(IMG|IFRAME|VIDEO|CANVAS|SVG|INPUT|OBJECT|EMBED)$/i.test(el.tagName) && s.backgroundImage === 'none'
       && (s.backgroundColor === 'transparent' || Number(s.backgroundColor.match(/^rgba\(.*,\s*([\d.]+)\)$/)?.[1] ?? 1) < 0.05);
   };
   let covered = 0;
@@ -666,15 +666,22 @@ async function visit(s, v, index, moved = null) {
   if (!(await clear('scroll'))) return stuck();
   // Read means the article was on screen at its end: nothing still over more than half the
   // screen, and nothing the tool cannot see standing over the text.
-  const over = await findBlocker(page, article);
-  let exposed = await articleExposed(page, article.selector);
-  if (exposed === false) {
-    // The last strip of the article can lie wholly under the page's own bars. Look again with a screen of it in view.
-    await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), article.box.bottom - vh);
-    await settle(400);
-    exposed = await articleExposed(page, article.selector);
+  const covered = async () => {
+    const over = await findBlocker(page, article);
+    let exposed = await articleExposed(page, article.selector);
+    if (exposed === false) {
+      // The last strip of the article can lie wholly under the page's own bars. Look again with a screen of it in view.
+      await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), article.box.bottom - vh);
+      await settle(400);
+      exposed = await articleExposed(page, article.selector);
+    }
+    return (over && over.largest > 0.5 && !(await inPage(over))) || exposed === false;
+  };
+  // A box can come up between the last clearing and this look: it is cleared like any other, and
+  // the look is taken once more.
+  if (await covered()) {
+    if (!(await clear('scroll')) || (await covered())) return stuck();
   }
-  if ((over && over.largest > 0.5 && !(await inPage(over))) || exposed === false) return stuck();
 
   const pw = await readPaywall(page, article);
   const reply = await ask(s, endRequest({ wall_text: pw.wall_text, after_article: await afterArticle(page, article), lang: article.lang, visible_chars: pw.visible_chars }));

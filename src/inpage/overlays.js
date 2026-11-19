@@ -15,7 +15,7 @@
   const locked = clipped(html) || (clipped(body) && (getComputedStyle(html).overflowY === 'visible' || body.scrollHeight > body.clientHeight + 1));
   // An element with nothing in it and nothing drawn shows the reader nothing, whatever it lies over.
   const empty = (el) => {
-    if (el.childNodes.length || el.shadowRoot || /^(IMG|IFRAME|VIDEO|CANVAS|SVG|INPUT|OBJECT|EMBED)$/i.test(el.tagName)) return false;
+    if (el.childNodes.length || el.shadowRoot || window.__readingCheck?.hosts?.has(el) || /^(IMG|IFRAME|VIDEO|CANVAS|SVG|INPUT|OBJECT|EMBED)$/i.test(el.tagName)) return false;
     const s = getComputedStyle(el);
     const alpha = s.backgroundColor === 'transparent' ? 0 : Number(s.backgroundColor.match(/^rgba\(.*,\s*([\d.]+)\)$/)?.[1] ?? 1);
     return alpha < 0.05 && s.backgroundImage === 'none' && s.backdropFilter === 'none' && parseFloat(s.borderTopWidth) === 0
