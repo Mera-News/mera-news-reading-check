@@ -387,14 +387,20 @@ For each article, in order. A screenshot is taken at every step named in bracket
    the lifted box that holds it in the markup is a box of its own. An element with nothing in it
    and nothing drawn covers nothing, though it still takes the touch. A box still up right after
    a tap on it is looked at once more 1.5 s later before anything is tapped again.
-   A box the model reads as an `ad_gate` (the reader is told to watch an ad to go on), with no
-   refusal and a sure way on, has that control tapped. The walk then looks every 2 s, for 60 s at
-   most, until nothing covers the page. While what the ad shows keeps changing (a count, a bar)
-   nothing is tapped, since a close mark then gives the reward up and puts the gate back. Once the
-   ad has stood still for two looks its one close mark is tapped, once; an ad that never showed a
-   change gets that tap only after 30 s. The wait is stored on the blocker as `ad_wait_ms`, and
-   the visit goes on as usual. The gate seen again after the ad, or anything still up when the
-   wait is over, leaves the box not cleared. An ad gate that a refusal on a consent notice put up
+   A box the model is sure is an `ad_gate` (the reader is told to watch an ad to go on), with no
+   refusal and a sure way on, has that control tapped; a box it only guesses is one is tried like
+   any other box. A control that sends the reader to another page played no ad: the walk comes
+   back, and the control is no way on. Otherwise the walk looks every 2 s, for 60 s at most, until
+   nothing covers the page. While what the ad shows keeps changing (a count, a bar) nothing is
+   tapped, since a close mark then gives the reward up and puts the gate back. Whatever has stood
+   still for two looks has its way out tapped, once: its one close mark, or else the control a
+   model is sure of, so the card an ad ends on and a box of another kind that follows the ad are
+   passed under the gate's own entry. An ad that never showed a change gets that tap only after
+   30 s; when the tap puts the gate back the ad was not over, so it is played once more and left
+   alone until a second wait is over, and only then closed. The wait is stored on the blocker as
+   `ad_wait_ms` when anything but the gate was seen after the tap: a box that simply went made
+   nobody wait and is a box like any other. The gate seen again after the ad, or anything still up
+   when the wait is over, leaves the box not cleared. An ad gate that a refusal on a consent notice put up
    is treated like the row of ads above: the page is opened again and the accept path is taken.
    A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
    the page or still covers the article at the end, unless a wall was detected, in which case it

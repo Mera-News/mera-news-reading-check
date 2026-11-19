@@ -27,7 +27,7 @@ const WALLS = ['signup', 'lead_in', 'hard'];
 // a notice that offers ads or a subscription is read as one at about half this.
 const WALL_BOX_SURE = 0.8;
 // How long a reader sits through an ad a box makes them watch, how often the tool looks, and how
-// long an ad that shows no count is left alone before its close mark is tried.
+// long an ad that shows no count is left alone before its close mark is tried (half the wait at most).
 const AD_WAIT_MS = 60_000;
 const AD_POLL_MS = 2000;
 const AD_QUIET_MS = 30_000;
@@ -281,25 +281,58 @@ async function visit(s, v, index, moved = null) {
   }
 
   // The reader has tapped the control of a box that plays an ad before it lets them on. Waits until
-  // nothing covers the page and returns null, or returns what is still up when the wait is over or
-  // the gate is back. While what the ad shows keeps changing (a count, a bar) nothing is tapped: a
-  // close mark then gives the reward up. Once it has stood still for two looks its close mark is
-  // tapped, once; an ad that never showed a change gets that tap only after AD_QUIET_MS.
-  async function sitThrough(gate, entry, tapped) {
+  // nothing covers the page, or until the wait is over or the gate is back, and returns what is
+  // still up and whether anything but the gate was seen. While what the ad shows keeps changing (a
+  // count, a bar) nothing is tapped: a close mark then gives the reward up. Whatever has stood
+  // still for two looks has its way out tapped, once: its close mark, or the control a model is
+  // sure of, so the card an ad ends on and a box that follows it are passed too. An ad that never
+  // showed a change gets that tap only after a wait. When that tap brings the gate back the ad was
+  // not over: it is played once more, and left alone until the wait is over.
+  // `control`: the label of the gate's control and who chose it.
+  async function sitThrough(gate, entry, control, tapped) {
+    const tap = async (box, i, by) => {
+      await tapButton(page, box, i);
+      tapped();
+      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (box.buttons[i].label ?? '').slice(0, 80), chosen_by: by });
+      await closeNewTabs();
+    };
+    const shut = async (box) => {
+      if (box.rule_button != null) return tap(box, box.rule_button, 'rule');
+      const j = await judge(box, null, entry.step);
+      if (j.button != null && !j.low.includes('button')) return tap(box, j.button, j.chosen_by);
+      if (j.proceed != null && !j.low.includes('proceed') && !box.buttons[j.proceed].href) return tap(box, j.proceed, j.proceed_by);
+    };
+    const quiet = Math.min(AD_QUIET_MS, s.adWaitMs / 2);
     const since = Date.now();
+    let until = since + s.adWaitMs;
     let up = null;
     let last = null;
     let still = 0;
     let moved = false;
     let seen = false;
-    let closed = false;
-    while (Date.now() - since < s.adWaitMs) {
+    // What has had its way out tapped, by the start of its text.
+    const done = new Set();
+    // The last tap was made on an ad that had shown no change.
+    let early = false;
+    // The ad is being played a second time.
+    let patient = false;
+    while (Date.now() < until) {
       await settle(AD_POLL_MS);
       up = await findBlocker(page, article);
-      if (!up) return null;
-      if (gate && up.text.slice(0, 80) === gate) {
+      if (!up) return { up: null, seen };
+      const key = up.text.slice(0, 80);
+      if (gate && key === gate) {
+        if (!seen) continue;
         // The gate again after the ad was up: the reward was not given.
-        if (seen) return up;
+        const again = early && !patient ? up.buttons.findIndex((b) => b.label === control.label) : -1;
+        if (again < 0) return { up, seen };
+        patient = true;
+        await tap(up, again, control.by);
+        until = Date.now() + s.adWaitMs;
+        last = null;
+        still = 0;
+        moved = false;
+        done.clear();
         continue;
       }
       seen = true;
@@ -311,14 +344,18 @@ async function visit(s, v, index, moved = null) {
         continue;
       }
       still++;
-      if (closed || up.rule_button == null || still < 2 || !(moved || Date.now() - since >= AD_QUIET_MS)) continue;
-      closed = true;
-      await tapButton(page, up, up.rule_button);
-      tapped();
-      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (up.buttons[up.rule_button].label ?? '').slice(0, 80), chosen_by: 'rule' });
-      await closeNewTabs();
+      if (done.has(key) || still < 2 || (!moved && (patient || Date.now() - since < quiet))) continue;
+      done.add(key);
+      early = !moved;
+      await shut(up);
     }
-    return up ?? (await findBlocker(page, article));
+    // The second showing of an ad with no count: the wait is over, so its way out is tried now.
+    if (patient && up && up.text.slice(0, 80) !== gate && !done.has(up.text.slice(0, 80))) {
+      await shut(up);
+      await settle(AD_POLL_MS);
+      return { up: await findBlocker(page, article), seen };
+    }
+    return { up: up ?? (await findBlocker(page, article)), seen };
   }
 
   // Clears whatever covers the article. A box that stays does not end the walk unless it locks
@@ -484,8 +521,9 @@ async function visit(s, v, index, moved = null) {
       const follows = run.length > 1 && run.at(-1) === entry && CONSENT.includes(run.at(-2).kind) && !['paywall', 'newsletter'].includes(j.kind);
       const onward = !accept && refuse == null && (unplaced || follows) && j.proceed != null && !times(j.proceed) && !j.low.includes('proceed')
         && (!way || (gate && new URL(way).host === new URL(v.url).host));
-      // A box whose only way on plays an ad: the reader taps it and sits through the ad.
-      const plays = !accept && refuse == null && entry.kind === 'ad_gate' && j.kind === 'ad_gate' && j.proceed != null && !times(j.proceed) && !j.low.includes('proceed') && !way;
+      // A box whose only way on plays an ad: the reader taps it and sits through the ad. Only on a
+      // sure reading of the kind: a box the model cannot place is tried like any other.
+      const plays = !accept && refuse == null && entry.kind === 'ad_gate' && j.kind === 'ad_gate' && !j.low.includes('kind') && j.proceed != null && !times(j.proceed) && !j.low.includes('proceed') && !way;
       // With no other way, the same control gets one more tap: the first can come too early.
       const once = j.button ?? ruled;
       const button = accept || onward || plays ? j.proceed : refuse ?? (times(once) === 1 ? once : null);
@@ -539,19 +577,23 @@ async function visit(s, v, index, moved = null) {
       taps++;
       v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[button]?.label ?? '').slice(0, 80), chosen_by: accept || onward || plays ? j.proceed_by : j.chosen_by });
       await closeNewTabs();
-      if (plays) {
+      // A control that sent the reader to another page played no ad: that is handled below.
+      if (plays && place() === from) {
         const since = Date.now();
-        const up = await sitThrough(text.slice(0, 80), entry, () => { taps++; });
-        entry.ad_wait_ms = Date.now() - since;
-        image = await shot(`cleared_${n}`, 'After the ad');
-        article = (await locate()) ?? article;
-        if (up) {
-          close(false);
-          if (up.top != null) left_up.push({ top: up.top, largest: up.largest });
-          return !up.locked;
+        const { up, seen } = await sitThrough(text.slice(0, 80), entry, { label: found.buttons[button].label, by: j.proceed_by }, () => { taps++; });
+        if (place() === from) {
+          // A box that went at the tap with no ad seen made nobody wait.
+          if (seen) entry.ad_wait_ms = Date.now() - since;
+          image = await shot(`cleared_${n}`, seen ? 'After the ad' : 'After the tap');
+          article = (await locate()) ?? article;
+          if (up) {
+            close(false);
+            if (up.top != null) left_up.push({ top: up.top, largest: up.largest });
+            return !up.locked;
+          }
+          fresh = false;
+          continue;
         }
-        fresh = false;
-        continue;
       }
       if (place() !== from) {
         left = true;
