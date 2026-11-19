@@ -32,6 +32,10 @@ const closeMark = '<button aria-label="Close" onclick="document.getElementById(\
 const consentBox = overlay('<p>We use cookies to run this site.</p><button onclick="document.getElementById(\'box\').remove()">Accept all</button> <button onclick="document.getElementById(\'box\').remove()">Reject all</button>');
 const ld = (data) => `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
 
+const subscribeBox = '<div><h2>Subscribe to keep reading</h2><p><a href="/subscribe">Subscribe now</a></p></div>';
+// Loads itself again as soon as it has loaded.
+const reloading = articlePage({ head: `<script>addEventListener('DOMContentLoaded', () => location.replace('/story?reload=true'));</script>` });
+
 const routes = {
   translate: TRANSLATED,
 
@@ -165,6 +169,24 @@ const routes = {
     body: Array.from({ length: 30 }, (_, i) => `<h2><a href="/story/${i}">Headline number ${i} of the day</a></h2>`).join(''),
   }),
 
+  // A wall with no markup at all: an inline box after the text.
+  'https://leadin.test/story': articlePage({ body: paragraphs(3) + subscribeBox }),
+  'https://footer.test/story': articlePage({ after: '<p>Related stories from the newsroom</p>' }),
+  // The same wall on a story too short to measure.
+  'https://brief-wall.test/story': `<!doctype html><html lang="en"><head><meta property="og:type" content="article"><title>Bridge</title></head><body><article><h1>Council votes to keep the old bridge</h1><p>one line</p><div><h2>Subscribe to keep reading</h2><a href="/subscribe">Subscribe now</a></div></article></body></html>`,
+  'https://payorok.test/story': articlePage({ after: overlay('<p>We use cookies. Read with ads or subscribe.</p><a href="/subscribe">Subscribe ad-free</a> <a href="/settings">Settings</a>') }),
+  'https://payorok.test/subscribe': '<!doctype html><title>Pay</title><body>Card number</body>',
+  'https://banner.test/story': articlePage({ after: overlay(`<p>We use cookies to run this site.</p><button onclick="document.getElementById('box').remove()">Accept all</button> <button onclick="document.getElementById('box').remove()">Reject all</button>`, 'left:0;right:0;bottom:0;height:36vh') }),
+  'https://missed.test/story': articlePage({ after: overlay(`<p>We use cookies to run this site.</p><button onclick="document.getElementById('box').remove()">Accept all</button> <button onclick="document.getElementById('box').remove()">Nur notwendige</button>`) }),
+  'https://spans.test/story': articlePage({ body: `<div>${`<span>The council met on Monday evening. ${SECRET} Nobody left before the vote.</span><br>`.repeat(10)}</div>` }),
+  'https://tdm.test/story': { headers: { 'tdm-reservation': '1' }, body: reloading },
+  'https://tdm.test/story?reload=true': articlePage({ after: overlay('<p>Get our morning newsletter</p><button>Sign me up</button>') }),
+  'https://down.test/story': { status: 503, body: reloading },
+  'https://down.test/story?reload=true': articlePage(),
+  'https://accepted.test/story': { status: 202, body: '<!doctype html><html><head><title>One moment</title></head><body><p>Please wait.</p></body></html>' },
+  'https://captcha.test/story': '<!doctype html><html><head><title>Hello</title></head><body><p>Check</p><iframe src="https://captcha.test/recaptcha/anchor"></iframe></body></html>',
+  'https://radware.test/story': '<!doctype html><html><head><title>Hello</title></head><body><p>We think that you are a bot.</p></body></html>',
+
   'https://robots.test/robots.txt': { contentType: 'text/plain', body: 'User-agent: mera-news-reading-check\nDisallow: /\n' },
   'https://robots.test/story': articlePage(),
 };
@@ -193,6 +215,21 @@ function fakeDecider() {
   };
 }
 
+// Answers every end-of-article question with one level, and every box question as given.
+function answering({ level = 'none', confidence = 0.9, box = null }) {
+  const choice = (c, p = 0.9) => ({ type: 'choice', choice: c, probabilities: { [c]: p }, confidence: p });
+  const calls = [];
+  return {
+    backend: 'local', model: 'fake', calls, fallback: async () => null,
+    decide: async (request) => {
+      calls.push(request);
+      if (request.questions.level) return { level: choice(level, confidence), end_unclear: { type: 'score', score: 0, confidence: 0.9 } };
+      return box?.(choice) ?? null;
+    },
+  };
+}
+const noModel = () => ({ backend: 'none', model: null, calls: [], decide: async () => null, fallback: async () => null });
+
 let web;
 let outDir;
 before(async () => {
@@ -202,13 +239,13 @@ before(async () => {
 after(() => web?.browser.close());
 
 // Checks one synthetic site and scores it, as the command line does.
-async function check(host, { path = '/story', translatePass = false } = {}) {
-  const decider = fakeDecider();
+async function check(host, { path = '/story', translatePass = false, decider = fakeDecider() } = {}) {
   const site = { id: host, urls: [`https://${host}${path}`] };
   const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, translatePass, fetchText: web.fetchText } });
   const { scores, lead } = score(result);
   Object.assign(result, { scores, lead, findings: scores ? findings(result, scores) : [] });
   assert.ok(!JSON.stringify(result).includes(SECRET.slice(0, 30)), 'article text leaked into the result');
+  assert.ok(!JSON.stringify(decider.calls).includes(SECRET.slice(0, 30)), 'article text was sent to the model');
   return { result, visit: result.visits[0], criteria: scores?.criteria, decider };
 }
 
@@ -482,6 +519,87 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.equal(result.status, 'rated');
     assert.equal(visit.outcome, 'read');
     assert.equal(visit.shots.filter((s) => s.step === 'start').length, 1);
+  });
+
+  it('asks the model about a wall with no markup, and obeys it', async () => {
+    const { visit, criteria } = await check('leadin.test', { decider: answering({ level: 'lead_in' }) });
+    assert.equal(visit.outcome, 'wall');
+    assert.equal(visit.paywall.level, 'lead_in');
+    assert.equal(visit.paywall.level_by, 'decision');
+    assert.equal(criteria.paywall.score, 20);
+  });
+
+  it('does not rate a wall the model is unsure of, and reads the page when it says none', async () => {
+    const unsure = await check('leadin.test', { decider: answering({ level: 'lead_in', confidence: 0.3 }) });
+    assert.equal(unsure.visit.outcome, 'read');
+    assert.equal(unsure.visit.paywall, null);
+    assert.ok(unsure.visit.low_confidence.includes('paywall.level'));
+    assert.equal(unsure.criteria.paywall.score, null);
+    const none = await check('footer.test', { decider: answering({ level: 'none' }) });
+    assert.equal(none.visit.paywall.level, 'none');
+    assert.equal(none.criteria.paywall.score, 100);
+  });
+
+  it('ends a short story behind a wall as a wall', async () => {
+    const { visit } = await check('brief-wall.test', { decider: answering({ level: 'hard' }) });
+    assert.equal(visit.outcome, 'wall');
+    assert.equal(visit.paywall.level, 'hard');
+  });
+
+  it('never taps a way on that is a link, nor on an unsure reading', async () => {
+    const sure = (choice) => ({ kind: choice('consent'), has_reject: { type: 'noul', yes: 0.05, confidence: 0.9 }, button: choice('none'), proceed: choice('b0') });
+    const unsure = (choice) => ({
+      kind: { type: 'choice', choice: 'consent', probabilities: { consent: 0.35, paywall: 0.33 }, confidence: 0.35 },
+      has_reject: { type: 'noul', yes: 0.5, confidence: 0.1 },
+      button: choice('none', 0.4),
+      proceed: { type: 'choice', choice: 'b0', probabilities: { b0: 0.36, none: 0.34 }, confidence: 0.36 },
+    });
+    for (const box of [sure, unsure]) {
+      const { visit } = await check('payorok.test', { decider: answering({ box }) });
+      assert.equal(visit.outcome, 'could_not_clear');
+      assert.deepEqual(visit.taps, []);
+    }
+    assert.ok(!web.requests.includes('https://payorok.test/subscribe'));
+  });
+
+  it('does not charge a box that no model judged and that stayed', async () => {
+    const { visit, criteria } = await check('banner.test', { decider: noModel() });
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.blockers[0].kind_by, 'rule');
+    assert.equal(visit.blockers[0].cleared, false);
+    assert.equal(criteria.popups.score, null);
+    assert.equal(criteria.popups.not_rated, 'could_not_clear');
+  });
+
+  it('keeps a refusal the model is sure of but could not point at', async () => {
+    const box = (choice) => ({ kind: choice('consent'), has_reject: { type: 'noul', yes: 0.95, confidence: 0.9 }, button: choice('none', 0.5), proceed: choice('b0') });
+    const { visit } = await check('missed.test', { decider: answering({ box }) });
+    assert.equal(visit.blockers[0].has_reject, true);
+    assert.equal(visit.blockers[0].compliant_consent, true);
+    assert.equal(visit.taps[0].label, 'Accept all');
+  });
+
+  it('sends no text of an article whose paragraphs are not measured', async () => {
+    const { visit, decider } = await check('spans.test', { decider: answering({ level: 'none' }) });
+    assert.ok(visit.outcome);
+    for (const c of decider.calls.filter((x) => x.questions.level)) assert.equal(c.state.block_after_text, '');
+  });
+
+  it('keeps the first response when the page loads itself anew', async () => {
+    const tdm = await check('tdm.test');
+    assert.equal(tdm.result.rights_reserved, true);
+    assert.equal(tdm.decider.calls.length, 0);
+    const down = await check('down.test');
+    assert.equal(down.visit.outcome, 'blocked');
+    assert.equal(down.visit.reason, 'http_503');
+  });
+
+  it('reports a bot challenge as blocked, never as a page that is not an article', async () => {
+    for (const host of ['accepted.test', 'captcha.test', 'radware.test']) {
+      const { visit } = await check(host);
+      assert.equal(visit.outcome, 'blocked', host);
+      assert.equal(visit.reason, 'challenge', host);
+    }
   });
 
   it('takes translation points for a page marked notranslate', async () => {

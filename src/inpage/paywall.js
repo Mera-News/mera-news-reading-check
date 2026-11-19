@@ -69,7 +69,8 @@
 
   // The first thing a reader sees after the text they can read, when it is not the article itself.
   let wall_text = '';
-  if (art) {
+  // Without measured paragraphs there is no text to come after: nothing is sent.
+  if (art && ps.length) {
     const last = ps.filter((p, i) => parts[i] > 0).pop();
     const wall = [...document.body.querySelectorAll('*')].find(
       (el) =>

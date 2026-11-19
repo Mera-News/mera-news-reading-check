@@ -22,7 +22,9 @@ const MAX_SCROLLS = 80;
 const FULL_SCREENS = 20;
 const WALLS = ['signup', 'lead_in', 'hard'];
 const PROXY_ERROR = /ERR_PROXY_|ERR_TUNNEL_CONNECTION_FAILED/;
-const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource/i;
+const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource|perfdrive\.com|Radware Block Page|think that you are a bot|confirm you are human/i;
+// A captcha frame or widget on the page. The tool never solves one.
+const CAPTCHA = '.h-captcha, .g-recaptcha, .cf-turnstile, iframe[src*="hcaptcha"], iframe[src*="recaptcha"], iframe[src*="turnstile"]';
 
 // The page went to another document while the walk was reading it.
 const MOVED = /navigating and changing the content|interrupted by another navigation|Execution context was destroyed|Cannot find context with specified id|navigated or was closed|[Ff]rame (was|got) detached/;
@@ -236,7 +238,12 @@ async function visit(s, v, index, moved = null) {
       }
       // A consent notice with no way to refuse: the reader taps the control that goes on, and the
       // notice is recorded as having no refusal. Never for a box that sells or signs up.
-      const accept = j.button == null && j.proceed != null && ['consent', 'age_gate'].includes(j.kind);
+      // Only on a confident reading of both the kind and the control, and never a link to another
+      // address, unless this is a consent page standing where the article should be.
+      const way = j.proceed == null ? null : found.buttons[j.proceed].href;
+      const accept = j.button == null && j.proceed != null && ['consent', 'age_gate'].includes(j.kind)
+        && !j.low.includes('kind') && !j.low.includes('proceed')
+        && (!way || (gate && new URL(way).host === new URL(v.url).host));
       const button = accept ? j.proceed : j.button;
       if (button == null || taps >= TAPS_PER_BLOCKER || readTaps() >= TAPS_PER_VISIT) {
         close(false);
@@ -244,8 +251,11 @@ async function visit(s, v, index, moved = null) {
         return !found.locked;
       }
       if (accept) {
-        if (j.has_reject !== false) low(`blocker_${n}.has_reject`);
-        entry.has_reject = false;
+        // A refusal the model is sure exists but could not point at stays on record.
+        if (j.has_reject !== true || j.low.includes('has_reject')) {
+          if (j.has_reject !== false) low(`blocker_${n}.has_reject`);
+          entry.has_reject = false;
+        }
       }
       if (j.low.includes(accept ? 'proceed' : 'button')) low(`blocker_${n}.button`);
       const from = place();
@@ -271,7 +281,7 @@ async function visit(s, v, index, moved = null) {
     return true;
   }
 
-  // Evidence for raters: the whole page once per visit, at most FULL_SCREENS screens tall.
+  // Evidence for a person checking the result: the whole page once per visit, at most FULL_SCREENS screens tall.
   async function wholePage() {
     const height = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
     const clip = height > vh * FULL_SCREENS ? { x: 0, y: 0, width: size.width, height: vh * FULL_SCREENS } : undefined;
@@ -316,6 +326,7 @@ async function visit(s, v, index, moved = null) {
     return;
   }
   v.final_url = page.url();
+  if (!moved) s.headers = response?.headers() ?? null;
   v.http_status = moved ? moved.status : response?.status() ?? null;
   if (v.http_status === 407 && s.proxy) throw new ProxyUnavailable('HTTP 407');
   const challenged = async () => CHALLENGE.test(await page.content());
@@ -328,7 +339,7 @@ async function visit(s, v, index, moved = null) {
     v.reason = `http_${v.http_status}`;
     return;
   }
-  if (rightsReserved({ headers: response?.headers(), html: await page.content() })) s.reserved = true;
+  if (rightsReserved({ headers: s.headers, html: await page.content() })) s.reserved = true;
 
   // 2. The first screen, at 2 s and at 6 s.
   await settle(started + 2000 - Date.now());
@@ -343,7 +354,7 @@ async function visit(s, v, index, moved = null) {
   if (await looksLikeArticle(page)) {
     headline_visible = article ? await headlineVisible(page, article.headline) : false;
   } else {
-    if (await challenged()) {
+    if (v.http_status === 202 || (await challenged()) || (await page.evaluate((sel) => Boolean(document.querySelector(sel)), CAPTCHA))) {
       v.outcome = 'blocked';
       v.reason = 'challenge';
       return;
@@ -447,9 +458,17 @@ async function visit(s, v, index, moved = null) {
   const reply = await ask(s, endRequest({ wall_text: pw.wall_text, after_article: await afterArticle(page, article), lang: article.lang, visible_chars: pw.visible_chars }));
   const end = readEnd(reply.answers);
   // The reader reached the last paragraph. Only text that is covered or clipped can be a wall.
-  const level = pw.rule_level ?? (pw.cut ? end.level : 'none');
-  if (level) v.paywall = paywallFacts(pw, level, pw.rule_level || !pw.cut ? 'rule' : reply.by);
-  if (!level || (!pw.rule_level && pw.cut && end.low.includes('level'))) low('paywall.level');
+  // Text that is covered, or a block that follows the text, is put to the model.
+  const asked = !pw.rule_level && (pw.cut || pw.wall_text !== '');
+  const answered = asked && end.level != null;
+  let level = pw.rule_level ?? (answered ? end.level : pw.cut ? null : 'none');
+  // A wall the model is unsure of is not charged to the page.
+  if (answered && end.low.includes('level')) {
+    low('paywall.level');
+    if (level !== 'none') level = null;
+  }
+  if (level) v.paywall = paywallFacts(pw, level, answered ? reply.by : 'rule');
+  if (!level) low('paywall.level');
   if (end.low.includes('end_unclear')) low('structure.end_unclear');
   if (WALLS.includes(level)) {
     v.outcome = 'wall';
@@ -543,6 +562,7 @@ async function attempt(s, proxy, options) {
         // finish, then walk what the reader is left with, once.
         await s.session.page.waitForLoadState('load', { timeout: 15_000 }).catch(() => {});
         const moved = { status: v.http_status };
+        // The first response's headers stay with the visit: the page the reader is left with has its own.
         v = blank(url);
         return visit(s, v, i + 1, moved);
       }));

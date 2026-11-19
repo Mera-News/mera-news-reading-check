@@ -71,7 +71,8 @@ export async function findArticles({ site, agent, fetchText, max = 3 })
 // -> { status: 'ok', urls: string[], rights_reserved: boolean }
 //  | { status: 'blocked', reason: 'robots' | 'http_<code>' }   (http_0: could not be reached)
 //  | { status: 'no_articles', reason: string }
-// A feed's links are kept only for the host most of them point to.
+// A feed's links are kept only for the host most of them point to. Links that are unlikely to
+// be articles (a media-format path, a section other links sit under) are tried last.
 
 export function robotsAllows(robotsTxt, token, url)          // -> boolean
 export function rightsReserved({ headers, html, tdmrep, url })    // -> boolean
@@ -81,6 +82,7 @@ export function rightsReserved({ headers, html, tdmrep, url })    // -> boolean
 
 export async function looksLikeArticle(page)                 // -> boolean
 // Article or NewsArticle markup, og:type "article", or a reader-mode parse with enough text.
+// The root path with no query is a home page; with a query (/?p=123) it can be an article.
 ```
 
 ### `src/detect/structure.mjs`
@@ -134,9 +136,13 @@ export function shardOf(id, n)    // -> 0..n-1, stable across runs and machines
 export async function findBlocker(page, article)
 // -> null | {
 //      coverage, text, frame: 'top'|'iframe',
+//      locked: boolean,                    // the page cannot scroll while the box is up
+//      top: number|null,                   // top edge of the boxes in the page itself; null when all are in frames
+//      largest: number,                    // share of the screen under the biggest single box, 0 to 1
 //      rule_kind: BlockerKind|null,        // set only when a rule is certain
 //      rule_has_reject: boolean|null,
-//      buttons: [{ index, label, role, box, frame }],   // every visible control in it, all frames;
+//      buttons: [{ index, label, role, box, frame, href }],   // every visible control in it, all frames;
+//                                          // href: where a link goes, null when it stays in the document
 //                                          // box: { top, bottom, left, right } in the page's viewport
 //      rule_button: number|null            // index of the button a rule says clears it
 //    }
@@ -160,7 +166,7 @@ export async function watchAds(page, { listPath } = {})    // listPath: default 
 export async function readPaywall(page, article)
 // -> { rule_level: PaywallLevel|null, markup_free, visible_chars, expected_chars,
 //      wall_text: string }   // wall_text: the first block after the readable text, at most
-//                            // 500 characters. `article` may be null.
+//                            // 500 characters, and empty when no paragraph was measured. `article` may be null.
 ```
 
 ### `src/detect/translation.mjs`
@@ -212,9 +218,10 @@ export const MARGIN_FLOOR = 0.15;      // so is a top-two gap below this
 
 export function blockerRequest(blocker, { lang })           // -> request
 export function readBlocker(answers, blocker)
-// -> { kind, kind_confidence, has_reject, button: number|null, low: string[] }
+// -> { kind, kind_confidence, has_reject, button: number|null, proceed: number|null, low: string[] }
+//    proceed: the control that makes a box with no refusal go away (accept, continue, close).
 
-export function endRequest({ wall_text, after_article, lang })   // -> request
+export function endRequest({ wall_text, after_article, lang, visible_chars })   // -> request
 export function readEnd(answers)
 // -> { level: PaywallLevel|null, end_unclear: number|null, low: string[] }
 ```
@@ -242,7 +249,7 @@ export const FINDING_KEYS                     // finding key -> names of the val
 //    `values` is a flat object of the numbers and strings `text` was built from, {} when it has none.
 export function renderReport(result, loadShot)   // -> string (one self-contained HTML page)
 //    loadShot(file) -> base64 JPEG or null; without it the report has no pictures
-//    The `full` shot is evidence for raters and is left out of the reader's path.
+//    The `full` shot is for a person checking the result and is left out of the reader's path.
 export function renderIndex(results)          // -> string
 ```
 
@@ -281,14 +288,19 @@ Exit code 3 means the proxy was unavailable and the run stopped without recordin
 
 For each article, in order. A screenshot is taken at every step named in brackets.
 
-1. Load the article. Refuse it if it does not look like an article.
+1. Load the article. Refuse it if it does not look like an article. A page that loads itself
+   again under the walk is walked once more, with the first response's status and headers.
 2. Wait 2 s [arrive_2s], then to 6 s [arrive_6s]. Record what the first screen holds.
 3. While something covers the article: record it [blocked_N], choose a button (a rule first, then
    the decision model, then the fallback LLM), tap it, record the result [cleared_N]. At most 3
-   taps per blocker and 6 per visit. If nothing clears it the outcome is `could_not_clear`,
-   unless a wall was detected, in which case it is `wall`. A page that reserves rights is judged
+   taps per blocker and 6 per visit. A consent notice with no way to refuse is accepted when the
+   model is sure of its kind and of the control, and the control is not a link to another address.
+   A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
+   the page or still covers the article at the end, unless a wall was detected, in which case it
+   is `wall`. A box that stays but leaves the article readable is only recorded as not cleared. A page that reserves rights is judged
    by the rules alone here and at the end.
-4. Scroll 80% of a screen at a time to the last paragraph [start, middle, end]. Clear any new
+4. Scroll 80% of a screen at a time to the last paragraph [start, middle, end]. The first scroll
+   of a visit is a touch, since some pages hold a notice back until the reader touches them. Clear any new
    blocker the same way. Tap a "continue reading" button or next-page link [continue_N] and
    count the taps.
 5. Tap plain body text once [body_tap]. Nothing should open.

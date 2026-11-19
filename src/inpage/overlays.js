@@ -84,6 +84,8 @@
           role: el.getAttribute('role') || (el.matches('a') ? 'link' : control ? 'button' : 'generic'),
           box: { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) },
           close,
+          // Where a link goes, unless it stays in the document.
+          href: el.matches('a[href]') && !/^(#|javascript:)/i.test(el.getAttribute('href').trim()) ? el.href : null,
         });
         return;
       }

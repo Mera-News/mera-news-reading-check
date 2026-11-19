@@ -162,9 +162,14 @@ blocking overlay took more than one tap to clear or the reader met a wall with n
 
 ## What is never scored
 
-- **A failure of the tool is not a low score.** When an overlay stayed and the tool could not
-  find a way to clear it, the visit's outcome is `could_not_clear`, and Pop-ups and Paywall are
-  not rated for that visit. Only a wall that was actually detected is scored as a wall.
+- **A failure of the tool is not a low score.** When an overlay locks the page, or still covers
+  the article at the end, and the tool could not find a way to clear it, the visit's outcome is
+  `could_not_clear`, and Pop-ups and Paywall are not rated for that visit. Only a wall that was
+  actually detected is scored as a wall. A box that stays but leaves the article readable is
+  recorded as not cleared: when a decision model judged it, it keeps its points; when no model
+  judged it (none is in use, or the site reserves its rights), it costs nothing and Pop-ups is not
+  rated for that visit, with the reason `could_not_clear`. A wall the model is not sure of is not
+  rated either.
 - **Speed.** Load time, layout shift and tap response are measured in a slowed-down test browser
   that may sit behind a proxy. They are reported as diagnostics and never scored.
 - **Not rated.** A site with no result has a reason and no score:

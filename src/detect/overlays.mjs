@@ -69,6 +69,7 @@ export async function findBlocker(page, article) {
         // Viewport coordinates of the page, whichever frame the control is in.
         box: { top: b.box.top + part.y, bottom: b.box.bottom + part.y, left: b.box.left + part.x, right: b.box.right + part.x },
         frame: part.frame === top ? 'top' : 'iframe',
+        href: b.href,
       });
     }
   }

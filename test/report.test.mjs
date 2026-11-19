@@ -47,7 +47,7 @@ test('a screenshot is embedded through loadShot and a missing one is marked', ()
   assert.ok(!/<link|<script|src="http|url\(http/.test(html), 'no external requests');
 });
 
-test('the whole-page shot is evidence for raters and stays out of the reader path', () => {
+test('the whole-page shot is for a person checking the result and stays out of the reader path', () => {
   const html = renderReport(result(), () => '/9j/QUJD');
   assert.ok(!html.includes('Whole page'));
   assert.equal(html.split('data:image/jpeg').length - 1, 2);

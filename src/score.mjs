@@ -113,6 +113,8 @@ const FACTS = { popups: 'blockers', ads: 'ads', paywall: 'paywall', structure: '
 function skip(c, v) {
   if (['blocked', 'not_an_article', 'error'].includes(v.outcome)) return v.outcome;
   if (v.outcome === 'could_not_clear' && (c === 'popups' || c === 'paywall')) return 'could_not_clear';
+  // A box that stayed and that no model judged is not known to be an overlay.
+  if (c === 'popups' && v.blockers.some((b) => !b.cleared && b.kind_by === 'rule' && b.kind_confidence === 0)) return 'could_not_clear';
   if (c === 'ads' && v.ads && v.ads.served === false) return 'ads_not_served';
   if (!v[FACTS[c]]) return 'no_facts';
   return null;

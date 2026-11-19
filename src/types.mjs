@@ -137,7 +137,9 @@
  * @property {string} headline                  The only article text a result keeps.
  * @property {'read'|'wall'|'could_not_clear'|'blocked'|'not_an_article'|'error'} outcome
  *   read: the last paragraph was reached. wall: a paywall or sign-in form stopped the reader.
- *   could_not_clear: an overlay stayed and nothing closed it.
+ *   could_not_clear: an overlay stayed and nothing closed it, and it locks the page or still covers
+ *   the article at the end. A box that stays but leaves the article readable is recorded as not
+ *   cleared (`cleared: false`) and the visit is still read.
  * @property {string} [reason]                  For blocked and error.
  * @property {number|null} taps_to_read         Null unless outcome is read.
  * @property {Tap[]} taps
@@ -150,7 +152,8 @@
  * @property {StructureFacts|null} structure
  * @property {SpeedFacts|null} speed
  * @property {Shot[]} shots
- * @property {string[]} low_confidence          Judgements below the confidence floor, such as "blocker_1.kind".
+ * @property {string[]} low_confidence          Judgements below the confidence floor, such as "blocker_1.kind",
+ *   "paywall.level" or "article" (the article was found from the box the page marks).
  */
 
 /**
