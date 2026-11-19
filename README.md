@@ -101,11 +101,11 @@ Two endpoints can answer them. The decisions endpoint (`DECISIONS_URL`, above) r
 
 A request that holds keys for both endpoints is split, sent to both at once and merged. A chat key that gets no usable answer from its model is put to the decisions endpoint, whatever the chat endpoint answered for the other keys. The other keys are put to the chat endpoint when the decisions endpoint answers none of them. With `DECISIONS_CHAT_KEYS` unset, every question goes to the decisions endpoint and the chat endpoint is asked only when that fails. A decisions request is given 15 seconds and a chat request 45.
 
-The result says who answered: `judged_with.by_key` names the model behind each question key that was asked, or `null` where no model answered.
+The result says who answered: `judged_with.by_key` names the model that last answered each question key that was asked, or `null` where no model answered. A model that was given no name is written as the endpoint it answered on, `decision` or `llm`.
 
 ### Keeping what the model was asked
 
-Set `DECISIONS_RECORD=<folder>` to keep every request the tool puts to a model. Each request is one JSON file in that folder, named `<site>-<visit>-<n>-<step>.json`, holding the site id, the visit number, the step, the questions in full, the state, the answers that came back, which endpoint and model answered each key (`decision` for the decisions endpoint, `llm` for the chat endpoint) and the names of the screenshots, which are copied beside it. The same requests can then be put to another model. It is off unless set, and nothing is kept for a page that reserves its rights.
+Set `DECISIONS_RECORD=<folder>` to keep every request the tool puts to a model. Each request is one JSON file in that folder, named `<site>-<visit>-<n>-<step>.json`, holding the site id, the visit number, the step, the questions in full, the state, the answers that came back, which endpoint and model answered each key (`decision` for the decisions endpoint, `llm` for the chat endpoint) and the names of the screenshots, which are copied beside it. The same requests can then be put to another model. It is off unless set. Nothing is kept of a site that reserves its rights, and checking a site again replaces what was kept of it.
 
 ## Using a proxy
 

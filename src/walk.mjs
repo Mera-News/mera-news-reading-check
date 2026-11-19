@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { findArticles, looksLikeArticle, rightsReserved } from './articles.mjs';
 import { openSession, proxyFor } from './browser.mjs';
@@ -73,6 +73,19 @@ async function record(s, request, reply, at) {
   await writeFile(path.join(s.recordDir, `${base}.json`), JSON.stringify(kept, null, 2));
 }
 
+// Takes what was kept of this site out of the record folder: a try at it is starting over, or it
+// turned out to reserve its rights after a box on the way to the article had been put to a model.
+async function forget(s) {
+  if (!s.recordDir || !existsSync(s.recordDir)) return;
+  for (const file of await readdir(s.recordDir)) if (file.startsWith(`${fileId(s.site.id)}-`)) await rm(path.join(s.recordDir, file), { force: true });
+}
+
+// The site reserves its rights: no model is asked from here on, and nothing asked so far is kept.
+async function reserve(s) {
+  s.reserved = true;
+  await forget(s).catch((error) => console.error(`DECISIONS_RECORD: ${firstLine(error)}`));
+}
+
 // Each question goes to the endpoint set for its key, then to the other one. A page that reserves
 // rights is sent to neither, and nothing of it is recorded. `at`: the visit's number and the
 // step the question belongs to. `by_key` says who answered each key, and `by` who answered a
@@ -83,7 +96,8 @@ async function ask(s, request, at) {
   const who = Object.values(by_key);
   if (who.includes('llm')) s.usedLlm = true;
   const asked = s.result.judged_with.by_key;
-  for (const key of Object.keys(request.questions)) asked[key] = models[key] ?? asked[key] ?? null;
+  // A model that was given no name is known by the endpoint it answered on.
+  for (const key of Object.keys(request.questions)) asked[key] = key in by_key ? models[key] ?? by_key[key] : asked[key] ?? null;
   const reply = { answers, by: who.includes('decision') ? 'decision' : who.includes('llm') ? 'llm' : 'rule', by_key, models };
   if (s.recordDir) await record(s, request, reply, at).catch((error) => console.error(`DECISIONS_RECORD: ${firstLine(error)}`));
   return reply;
@@ -644,7 +658,7 @@ async function visit(s, v, index, moved = null) {
     v.reason = 'http_451';
     return;
   }
-  if (rightsReserved({ headers: s.headers, html: await page.content() })) s.reserved = true;
+  if (rightsReserved({ headers: s.headers, html: await page.content() })) await reserve(s);
 
   // 2. The first screen, at 2 s and at 6 s.
   await settle(started + 2000 - Date.now());
@@ -682,7 +696,7 @@ async function visit(s, v, index, moved = null) {
       return;
     }
     v.final_url = page.url();
-    if (rightsReserved({ html: await page.content() })) s.reserved = true;
+    if (rightsReserved({ html: await page.content() })) await reserve(s);
     article = await locate();
   }
   v.headline = article?.headline ?? '';
@@ -867,6 +881,8 @@ async function attempt(s, proxy, options) {
   Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS, recordDir: options.recordDir ?? null });
   const visits = [];
   s.result.visits = visits;
+  s.asked = 0;
+  await forget(s).catch((error) => console.error(`DECISIONS_RECORD: ${firstLine(error)}`));
   await rm(s.dir, { recursive: true, force: true });
   await mkdir(s.dir, { recursive: true });
 

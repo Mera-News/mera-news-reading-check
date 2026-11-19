@@ -214,7 +214,8 @@
  * @property {Egress} egress
  * @property {{backend: 'hosted'|'local'|'none', model: string|null, fallback_llm: boolean, by_key: Object<string, string|null>}} judged_with
  *   backend and model: the decisions endpoint. fallback_llm: the chat endpoint answered at least once.
- *   by_key: for every question key that was asked, the model that answered it last, or null when none did.
+ *   by_key: for every question key that was asked, the model that answered it last ('decision' or 'llm' for
+ *   an endpoint given no model name), or null when none did.
  * @property {boolean} rights_reserved          The site reserves text and data mining rights, so no model was used.
  * @property {VisitFacts[]} visits
  * @property {TranslationFacts|null} translation

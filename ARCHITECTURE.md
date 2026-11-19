@@ -278,8 +278,8 @@ export async function checkSite({ browser, site, agent, decider, options })
 // <site>-<visit>-<n>-<step>.json: { site, visit, step, questions, state, answers, by, by_key,
 // models, images }, with the pictures it was sent copied beside it under the names in `images`.
 // `by_key` and `models` say which endpoint ('decision' or 'llm') and which model answered each
-// key; `by` is 'decision', 'llm' or, when no model answered, 'rule'. Nothing is written for a
-// page that reserves its rights.
+// key; `by` is 'decision', 'llm' or, when no model answered, 'rule'. Nothing is kept of a site
+// that reserves its rights, and a new try at a site takes the place of what an earlier one left.
 // fetchText defaults to the session's own HTTP client.
 // Throws ProxyUnavailable when the proxy itself fails (HTTP 407 or a tunnel error).
 export class ProxyUnavailable extends Error {}
