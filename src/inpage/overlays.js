@@ -10,8 +10,9 @@
   try { art = article ? document.querySelector(article) : null; } catch {}
 
   const clipped = (el) => /hidden|clip/.test(getComputedStyle(el).overflowY);
-  // The body's overflow reaches the viewport only when the root's own is visible.
-  const locked = clipped(html) || (getComputedStyle(html).overflowY === 'visible' && clipped(body));
+  // The body's overflow reaches the viewport only when the root's own is visible. A body that
+  // hides more than it shows cuts the page short wherever the scrolling is done.
+  const locked = clipped(html) || (clipped(body) && (getComputedStyle(html).overflowY === 'visible' || body.scrollHeight > body.clientHeight + 1));
   const shown = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
 
   const BAR = 'header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]';
@@ -19,6 +20,12 @@
   const roots = new Set(whole ? [body] : []);
   // Roots that are not lifted themselves: boxes laid on a fixed sheet.
   const laid = new Set();
+  // Roots seen through a fixed sheet they draw themselves (::before or ::after), wherever their own box is.
+  const drawn = new Set();
+  const drawsSheet = (n) => ['::before', '::after'].some((p) => {
+    const s = getComputedStyle(n, p);
+    return s.content !== 'none' && s.display !== 'none' && s.position === 'fixed';
+  });
 
   // The outermost fixed, sticky or modal ancestor of el, or null when el is ordinary page content.
   const rootOf = (el) => {
@@ -32,7 +39,8 @@
       // A fixed box seen through a window that scrolls with the page is page content.
       if (pos !== 'fixed' && (style.clipPath !== 'none' || style.clip !== 'auto')) root = null;
       // A box marked as a dialog but laid out in the page flow sits on top of nothing.
-      const lifted = pos === 'fixed' || pos === 'sticky' || (pos === 'absolute' && (locked || n.matches(MODAL))) || n.matches(':modal');
+      // A box outside the body is in no flow of the page.
+      const lifted = pos === 'fixed' || pos === 'sticky' || (pos === 'absolute' && (locked || n.matches(MODAL) || n.parentElement === html)) || n.matches(':modal');
       // Inside the article only a fixed box counts: a sticky figure is still the article.
       if (lifted && !(art && art.contains(n) && pos !== 'fixed')) root = n;
     }
@@ -66,6 +74,14 @@
     // something else lies under it.
     if (root && getComputedStyle(root).position === 'sticky'
       && !document.elementsFromPoint(x, y).some((n) => shown(n) && !root.contains(n) && !n.contains(root))) root = null;
+    // What the reader sees here is outside the box it belongs to: a fixed sheet the box draws over the page.
+    if (!root && el && el !== body && el !== html && !(art && el.contains(art))) {
+      const r = el.getBoundingClientRect();
+      if ((x < r.left || x > r.right || y < r.top || y > r.bottom) && drawsSheet(el)) {
+        root = el;
+        drawn.add(el);
+      }
+    }
     // The lifted box next under the top one here, with nothing of the article between them.
     let sheet = null;
     if (el && !(art && (art.contains(el) || el.contains(art)))) {
@@ -197,7 +213,8 @@
     kept: hits.map((h) => whole || (!!h.root && used.some((o) => o.contains(h.root)))),
     largest,
     // Of the lifted boxes: one laid on a sheet may move with the page while its sheet stays.
-    top: used.length ? Math.min(...(used.some((o) => !laid.has(o)) ? used.filter((o) => !laid.has(o)) : used).map((o) => o.getBoundingClientRect().top)) : null,
+    // A box that draws its own sheet stays with the screen wherever the box itself is.
+    top: used.length ? Math.min(...(used.some((o) => !laid.has(o)) ? used.filter((o) => !laid.has(o)) : used).map((o) => (drawn.has(o) ? 0 : o.getBoundingClientRect().top))) : null,
     inFrame: hits.map((h) => !!h.el && /^I?FRAME$/.test(h.el.tagName)),
     centre,
     locked,

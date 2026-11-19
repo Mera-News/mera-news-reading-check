@@ -22,10 +22,13 @@ const MAX_SCROLLS = 80;
 const FULL_SCREENS = 20;
 const WALL_BELOW_CHARS = 1500;
 const WALLS = ['signup', 'lead_in', 'hard'];
+// How sure the reading of a box as one that sells must be before the box is put to the model as a wall:
+// a notice that offers ads or a subscription is read as one at about half this.
+const WALL_BOX_SURE = 0.8;
 const PROXY_ERROR = /ERR_PROXY_|ERR_TUNNEL_CONNECTION_FAILED/;
-const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource|perfdrive\.com|Radware Block Page|think that you are a bot|confirm you are human/i;
+const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot|Client Challenge)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource|perfdrive\.com|Radware Block Page|think that you are a bot|confirm you are human|awswaf|Enter the characters seen in the image/i;
 // A captcha frame or widget on the page. The tool never solves one.
-const CAPTCHA = '.h-captcha, .g-recaptcha, .cf-turnstile, iframe[src*="hcaptcha"], iframe[src*="recaptcha"], iframe[src*="turnstile"]';
+const CAPTCHA = '.h-captcha, .g-recaptcha, .cf-turnstile, iframe[src*="hcaptcha"], iframe[src*="recaptcha"], iframe[src*="turnstile"], #captcha-container';
 
 // The page went to another document while the walk was reading it.
 const MOVED = /navigating and changing the content|interrupted by another navigation|Execution context was destroyed|Cannot find context with specified id|navigated or was closed|[Ff]rame (was|got) detached/;
@@ -162,6 +165,8 @@ async function visit(s, v, index, moved = null) {
   let gate = false;
   // Where the boxes left in place sit and how big they are: what they show may change.
   const left_up = [];
+  // Boxes recorded with no words and no control: nothing shows what they are.
+  const bare = new Set();
 
   // A step shot again replaces its picture and keeps its one entry.
   async function shot(step, label, extra = {}) {
@@ -204,7 +209,8 @@ async function visit(s, v, index, moved = null) {
     }).finally(() => cdp.detach()))
     .catch(() => {});
 
-  const place = () => { const u = new URL(page.url()); return u.origin + u.pathname; };
+  const whereOf = (url) => { const u = new URL(url); return u.origin + u.pathname; };
+  const place = () => whereOf(page.url());
 
   // A box that scrolls away with the page lies in the page, not on top of it. Told by a short
   // scroll there and back.
@@ -233,6 +239,9 @@ async function visit(s, v, index, moved = null) {
     const tried = [];
     // The last thing done was a tap.
     let fresh = false;
+    // The last tap was a refusal, and the page has been opened again after one that led nowhere.
+    let refusing = false;
+    let reopened = false;
     const close = (cleared) => {
       if (!entry) return;
       entry.cleared = cleared;
@@ -261,6 +270,24 @@ async function visit(s, v, index, moved = null) {
       const ruled = found.rule_button;
       if (times(ruled)) found = { ...found, rule_button: null, rule_has_reject: null };
       const j = await judge(found, image);
+      // A refusal that put an ad with no way out in the notice's place did not refuse. The reader
+      // opens the page again, where that refusal counts as none. Once, and only when a second look
+      // finds the ad still without a way out.
+      if (entry && !back && refusing && !reopened && j.kind === 'ad' && j.button == null && ['consent', 'age_gate'].includes(entry.kind)) {
+        if (fresh) {
+          fresh = false;
+          await settle(1500);
+        } else {
+          reopened = true;
+          await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+          await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => {});
+          await settle(4000);
+          image = await shot(`cleared_${n}`, 'After the tap');
+          article = (await locate()) ?? article;
+        }
+        found = await findBlocker(page, article);
+        continue;
+      }
       // After a tap, a box of another kind is a new blocker; the same kind is the next layer of this one.
       if (!entry || (!back && taps > 0 && j.kind !== entry.kind)) {
         if (entry) {
@@ -276,6 +303,7 @@ async function visit(s, v, index, moved = null) {
           taps_to_clear: null, cleared: false, returned: false,
         };
         v.blockers.push(entry);
+        if (!text && !found.buttons.length) bare.add(entry);
         for (const k of j.low) if (k !== 'button' && k !== 'proceed') low(`blocker_${n}.${k}`);
       }
       // A consent notice with no way to refuse: the reader taps the control that goes on, and the
@@ -314,7 +342,15 @@ async function visit(s, v, index, moved = null) {
       const from = place();
       tried.push(mark(button));
       fresh = true;
+      refusing = !accept;
+      // A tap can send the reader to another page some time after it: on a slow line the page
+      // that was tapped stays up until the next one answers.
+      let going = false;
+      const leaves = (request) => { going ||= request.isNavigationRequest() && request.frame() === page.mainFrame() && whereOf(request.url()) !== from; };
+      page.on('request', leaves);
       await tapButton(page, found, button);
+      page.off('request', leaves);
+      if (going) await page.waitForURL((url) => whereOf(url.href) !== from, { waitUntil: 'domcontentloaded', timeout: 10_000 }).catch(() => {});
       taps++;
       v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[button]?.label ?? '').slice(0, 80), chosen_by: accept ? j.proceed_by : j.chosen_by });
       await closeNewTabs();
@@ -323,8 +359,10 @@ async function visit(s, v, index, moved = null) {
         if (gate) {
           await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => {});
         } else {
-          // A button that sends the reader to another page did not clear anything: come back.
+          // A button that sends the reader to another page did not clear anything: come back, and
+          // give the page the time a fresh one gets to put its box up again.
           await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+          await settle(3000);
         }
         await settle(1000);
       }
@@ -353,12 +391,28 @@ async function visit(s, v, index, moved = null) {
     level, level_by, markup_free: pw.markup_free, visible_chars: pw.visible_chars, expected_chars: pw.expected_chars,
   });
 
-  // The reader cannot go on. It is a wall only when the page's own signs say so.
+  // The reader cannot go on. It is a wall when the page's own signs say so, or when a box left
+  // standing was read with confidence as one that sells or signs up and the model gives a wall
+  // level for its text. A stop under no recorded box, or only under boxes with no words and no
+  // control, is not known to be the page's doing.
   async function stuck(outcome = 'could_not_clear', reason) {
     const pw = await readPaywall(page, article);
-    if (WALLS.includes(pw.rule_level)) {
+    let wall = WALLS.includes(pw.rule_level) ? paywallFacts(pw, pw.rule_level, 'rule') : null;
+    const up = v.blockers.filter((b) => !b.cleared);
+    const box = wall || outcome !== 'could_not_clear' ? null : up.find((b) => b.kind === 'paywall' && b.text && b.kind_confidence >= WALL_BOX_SURE);
+    if (box) {
+      // Under a box that was there at load none of the article was read.
+      const read = box.trigger === 'load' ? 0 : pw.visible_chars;
+      const reply = await ask(s, endRequest({ wall_text: box.text, after_article: [], lang: article?.lang ?? null, visible_chars: read }));
+      const end = readEnd(reply.answers);
+      if (WALLS.includes(end.level) && !end.low.includes('level')) wall = { ...paywallFacts(pw, end.level, reply.by), visible_chars: read };
+    }
+    if (wall) {
       v.outcome = 'wall';
-      v.paywall = paywallFacts(pw, pw.rule_level, 'rule');
+      v.paywall = wall;
+    } else if (outcome === 'could_not_clear' && up.every((b) => bare.has(b))) {
+      v.outcome = 'error';
+      v.reason = 'cover_not_identified';
     } else {
       v.outcome = outcome;
       if (reason) v.reason = reason;
@@ -475,17 +529,17 @@ async function visit(s, v, index, moved = null) {
       if (!more) break;
       const shotStep = `continue_${continues + pages}`;
       await shot(shotStep, more.purpose === 'continue' ? 'A button hides the rest of the article' : 'The article goes on to another page');
-      try {
-        await page.locator(more.selector).first().tap({ timeout: 5000 });
-      } catch {
+      const tapped = await page.locator(more.selector).first().tap({ timeout: 5000 }).then(() => true, () => false);
+      if (tapped && more.purpose === 'next_page') await page.waitForLoadState('domcontentloaded').catch(() => {});
+      if (tapped) await settle(1500);
+      await closeNewTabs();
+      const next = tapped ? await locate() : null;
+      // A tap that showed no more of the article is the tool's miss, not the page's button: its picture is not kept.
+      if (!next || (more.purpose === 'continue' && next.box.bottom <= article.box.bottom + 1)) {
+        v.shots = v.shots.filter((x) => x.step !== shotStep);
+        await rm(path.join(s.dir, `${index}-${shotStep}.jpg`), { force: true });
         break;
       }
-      if (more.purpose === 'next_page') await page.waitForLoadState('domcontentloaded').catch(() => {});
-      await settle(1500);
-      await closeNewTabs();
-      const next = await locate();
-      // A tap that showed no more of the article is the tool's miss, not the page's button.
-      if (!next || (more.purpose === 'continue' && next.box.bottom <= article.box.bottom + 1)) break;
       v.taps.push({ step: shotStep, purpose: more.purpose, label: more.label.slice(0, 80), chosen_by: 'rule' });
       lastY = -1;
       if (more.purpose === 'continue') {

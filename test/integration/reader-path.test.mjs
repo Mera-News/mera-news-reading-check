@@ -444,12 +444,13 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.deepEqual(criteria.popups, { score: 65, deductions: ['overlay_at_load'] });
   });
 
-  it('does not call an article read when it was never on screen', async () => {
-    const { visit, criteria } = await check('unseen.test');
-    assert.equal(visit.outcome, 'could_not_clear');
+  it('does not call an article read when it was never on screen, and ends as a tool error when what covers it was never identified', async () => {
+    const { result, visit } = await check('unseen.test');
+    assert.equal(visit.outcome, 'error');
+    assert.equal(visit.reason, 'cover_not_identified');
+    assert.deepEqual(visit.blockers, []);
     assert.equal(visit.taps_to_read, null);
-    assert.equal(criteria.popups.score, null);
-    assert.equal(criteria.paywall.score, null);
+    assert.equal(result.scores, null);
   });
 
   it('reads past a box that stays but leaves the article readable, and takes points for the box', async () => {

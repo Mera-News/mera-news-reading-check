@@ -137,12 +137,15 @@
  * @property {number|null} http_status
  * @property {string} headline                  The only article text a result keeps.
  * @property {'read'|'wall'|'could_not_clear'|'blocked'|'not_an_article'|'error'} outcome
- *   read: the last paragraph was reached. wall: a paywall or sign-in form stopped the reader.
+ *   read: the last paragraph was reached. wall: a paywall or sign-in form stopped the reader,
+ *   in the page or in a box over it that could not be closed.
  *   could_not_clear: an overlay stayed and nothing closed it, and it locks the page or still covers
  *   the article at the end. It is scored under Pop-ups (trigger row plus the not-cleared 15), and Paywall
  *   is not rated. A box that stays but leaves the article readable is recorded as not
  *   cleared (`cleared: false`) and the visit is still read.
- * @property {string} [reason]                  For blocked and error.
+ * @property {string} [reason]                  For blocked and error. Errors of the walk itself: article_not_found,
+ *   page_does_not_scroll, article_out_of_reach, cover_not_identified (the article was covered and
+ *   no box was recorded, or only one with no words and no control), article_end_not_found, timeout.
  * @property {number|null} taps_to_read         Null unless outcome is read.
  * @property {Tap[]} taps
  * @property {{at_2s: ScreenShare, at_6s: ScreenShare, headline_visible: boolean}|null} first_screen

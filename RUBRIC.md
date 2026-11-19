@@ -60,8 +60,8 @@ intrusive interstitials.
 offers a way to refuse on its first screen. Its tap still counts in taps to read. It is treated as
 an ordinary overlay when it has no way to refuse, when it is "pay or accept", when it carries a
 promotion, or when it sends the reader to another page. When the refusal a notice shows does not
-refuse (it leads to an offer, or back to the same notice), the tool accepts instead, and the
-notice's taps to clear are counted from the accept tap.
+refuse (it leads to an offer, to a row of ads to watch, or back to the same notice), the tool
+accepts instead, and the notice's taps to clear are counted from the accept tap.
 
 ### 2. Ads (weight 20)
 
@@ -173,13 +173,20 @@ blocking overlay took more than one tap to clear or could not be cleared, or the
   still read to its end is charged by its trigger row alone. Paywall is not rated for a
   `could_not_clear` visit, because nothing was read and no wall was identified. Only a wall that was
   actually detected is scored as a wall. A wall the model is not sure of is not rated.
-  `could_not_clear` always means something stood over the article. A visit where nothing did and
-  the tool could not follow the article to its end (the page would not scroll, or the article was
-  not on the page being scrolled) is an `error` visit with a reason and carries no score.
+  A box that asks the reader to subscribe, pay or log in and cannot be closed is a wall, not a
+  pop-up that would not close: when the model is sure the box is one, it is asked which wall, and
+  the visit is scored under Paywall at that level. The box is still charged under Pop-ups by the
+  row for when it appeared.
+  `could_not_clear` always means a box that the tool recorded and could tell something about
+  stood over the article. A visit where nothing did and the tool could not follow the article to
+  its end (the page would not scroll, or the article was not on the page being scrolled), or where
+  the article was covered by something the tool could not identify (no box was recorded, or only
+  one with no words and no control, reason `cover_not_identified`), is an `error` visit with a
+  reason and carries no score.
 - **Speed.** Load time, layout shift and tap response are measured in a slowed-down test browser
   that may sit behind a proxy. They are reported as diagnostics and never scored.
 - **Not rated.** A site with no result has a reason and no score:
-  - `blocked`: the site refused the visit (a 403, a bot challenge, or robots.txt), served
+  - `blocked`: the site refused the visit (a 403, a bot challenge or captcha, or robots.txt), served
     something else in place of its feed, or was down.
   - `no_articles`: no article links could be found.
   - `not_an_article`: the page given is a home or section page.

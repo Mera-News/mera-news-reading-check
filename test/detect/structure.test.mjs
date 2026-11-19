@@ -78,6 +78,13 @@ test('the markup fallback finds an article the parser cannot rule', async (t) =>
   assert.match(article.selector, /article/);
 });
 
+test('text in the page footer is never the article, however much of it there is', async (t) => {
+  const page = await open(t, shell(`
+    <article id="story"><h1>Harbour plan passes</h1><p>Short lead.</p><div>${paras(2)}</div></article>
+    <footer><div><div id="about">${paras(12)}</div></div></footer>`));
+  assert.equal((await locateArticle(page)).selector, '#story');
+});
+
 test('ads and related links between paragraphs count as interruptions', async (t) => {
   const page = await open(t, shell(`<h1>Harbour plan passes</h1><div id="body">
     ${paras(3)}

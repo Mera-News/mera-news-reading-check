@@ -89,7 +89,8 @@ export async function looksLikeArticle(page)                 // -> boolean
 ### `src/detect/structure.mjs`
 
 ```js
-// Finds the article on the live page. Uses a reader-mode parse only as a ruler.
+// Finds the article on the live page. Uses a reader-mode parse only as a ruler. Text in the
+// page's footer is never the article.
 export async function locateArticle(page)
 // -> { selector, box: {top, bottom, left, right}, headline, chars, paragraphs, lang } | null
 //    box is in page coordinates (CSS px). A fixed or modal box, or anything in one, lies over the
@@ -104,7 +105,8 @@ export async function measureStructure(page, article, walk)          // -> Struc
 export async function sidewaysScroll(page)                           // -> boolean
 
 // A "continue reading" button that hides part of the article, or a link to its next page.
-// The button is a control by its markup, or a short label the page gave a pointer cursor.
+// The button is a control by its markup, or a short label the page gave a pointer cursor, unless
+// the label opens an app, subscribes, signs in or shares.
 export async function findContinue(page, article)
 // -> { purpose: 'continue'|'next_page', label, selector } | null
 
@@ -139,7 +141,8 @@ export function shardOf(id, n)    // -> 0..n-1, stable across runs and machines
 export async function findBlocker(page, article)
 // -> null | {
 //      coverage, text, frame: 'top'|'iframe',
-//      locked: boolean,                    // the page cannot scroll while the box is up
+//      locked: boolean,                    // the page cannot scroll while the box is up, or its body hides
+//                                          // more than it shows and so cuts the page short
 //      top: number|null,                   // top edge of the boxes in the page itself; null when all are in frames
 //      largest: number,                    // share of the screen under the biggest single box, 0 to 1
 //      rule_kind: BlockerKind|null,        // set only when a rule is certain
@@ -160,6 +163,8 @@ export async function findBlocker(page, article)
 // lies under another box is not listed: a touch there reaches the other box.
 // A box that stands on a fixed sheet (a dimmed layer with the box beside it in the markup, fixed or
 // not) is one overlay with the sheet: its text and controls are read, and its points count for the sheet.
+// A box that draws a fixed sheet itself (a fixed ::before or ::after) lies over the page where the
+// sheet shows, wherever the box is, and so does an absolute box outside the body.
 // rule_button is, in order: a known consent platform's one-tap reject; else the one control that
 // a touch reaches and that is a close mark (×), is named close or dismiss, is a textless icon
 // whose id, class, alt or file name says close or dismiss, or is the grip of Google's anchor ad
@@ -312,6 +317,8 @@ For each article, in order. A screenshot is taken at every step named in bracket
 
 1. Load the article. Refuse it if it does not look like an article. A page that loads itself
    again under the walk is walked once more, with the first response's status and headers.
+   A bot challenge or a captcha in place of the article (the common firewalls' pages, a captcha
+   frame or widget) ends the visit as `blocked` with reason `challenge`.
 2. Wait 2 s [arrive_2s], then to 6 s [arrive_6s]. Record what the first screen holds.
 3. While something covers the article: record it [blocked_N], choose a button (a rule first, then
    the decision model, then the fallback LLM), tap it, record the result [cleared_N]. At most 3
@@ -321,14 +328,26 @@ For each article, in order. A screenshot is taken at every step named in bracket
    standing is not the way out: a refusal that did not refuse (it led to an offer, to settings, or
    back to the same notice) counts as none, so the accept path is taken; with no other way the same
    control gets one more tap and no third. When no way out is seen right after a tap, the box is
-   looked at once more 1.5 s later: it may be between two states. Whenever the accept path is taken the blocker is stored
+   looked at once more 1.5 s later: it may be between two states. A tap that sends the reader to
+   another page is waited for, the walk comes back, and the page gets the time a fresh one gets to
+   put its box up again. A refusal that put an ad with no way out in the notice's
+   place (a row of ads to watch) did not refuse either: the page is opened again, once, and the
+   accept path is taken there. Whenever the accept path is taken the blocker is stored
    with `has_reject: false`, its `taps_to_clear` counts from the accept tap (the taps before it
    were tries at a refusal that was not one; they stay in `taps` and in taps to read), the 3-tap
    limit does not stop it, and `blocker_N.has_reject` is added to `low_confidence` unless the
    model had said there was no refusal.
    A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
    the page or still covers the article at the end, unless a wall was detected, in which case it
-   is `wall`. A `could_not_clear` visit is scored under Pop-ups (trigger row plus 15 for a box that
+   is `wall`. A wall is detected by the page's markup and measured text, or, when a box left
+   standing was read as one that asks the reader to subscribe, pay or log in (confidence 0.8 or more), by
+   the model's answer to the end-of-article question put for that box's text (`level_by` says who
+   answered; under a box that was there at load the characters read are 0). A model that is unsure
+   of the level, or says the box is no wall, leaves the visit `could_not_clear`.
+   `could_not_clear` is never the outcome without a recorded box that says what it is: when the
+   article is covered and no box was recorded, or the only boxes left standing have no words and
+   no control, the visit ends as `error` with reason `cover_not_identified`.
+   A `could_not_clear` visit is scored under Pop-ups (trigger row plus 15 for a box that
    could not be cleared, counted toward the cap), whoever judged the box; Paywall is not rated for
    it. A box that stays but leaves the article readable is only recorded as not cleared, and is
    charged by its trigger row. A page that reserves rights is judged
@@ -336,7 +355,7 @@ For each article, in order. A screenshot is taken at every step named in bracket
 4. Scroll 80% of a screen at a time to the last paragraph [start, middle, end]. The first scroll
    of a visit is a touch, since some pages hold a notice back until the reader touches them. Clear any new
    blocker the same way. Tap a "continue reading" button or next-page link [continue_N] and
-   count the taps.
+   count the taps. A tap that showed no more of the article is not counted and its picture is not kept.
    Screens are measured in the page's own pixels (`innerHeight`): a page with no phone viewport is
    laid out wide and shown small. The article's box ends where a box around it that hides its
    overflow ends. After a tap on a box that came up, the reader scrolls again from where the page

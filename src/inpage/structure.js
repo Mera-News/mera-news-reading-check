@@ -130,7 +130,8 @@ function locate() {
     // a page the parser cannot read still has the markup fallbacks below
   }
   const candidates = [byRuler, ...document.querySelectorAll('[itemprop="articleBody"]'), ...document.querySelectorAll('article')];
-  const art = candidates.find((el) => el && !overPage(el) && chars(paras(el)) >= MIN_CHARS);
+  // Text in the page's footer is not the article, however much of it there is.
+  const art = candidates.find((el) => el && !overPage(el) && !el.closest('footer') && chars(paras(el)) >= MIN_CHARS);
   if (!art) return null;
   const ps = paras(art);
   const headline = headlineOf(art);
@@ -241,7 +242,9 @@ function findContinue(selector) {
     const here = location.origin + location.pathname;
     // A control by its markup, or a short label the page itself made tappable.
     const pointer = (el) => getComputedStyle(el).cursor === 'pointer';
-    const made = (el) => pointer(el) && !pointer(el.parentElement) && !el.closest(CONTROL) && !el.querySelector(CONTROL) && textOf(el).length <= 40;
+    // Never one that opens an app, subscribes, signs in or shares: none of those shows the rest of the text.
+    const made = (el) => pointer(el) && !pointer(el.parentElement) && !el.closest(CONTROL) && !el.querySelector(CONTROL) && textOf(el).length <= 40
+      && !/\b(app|subscribe|sign ?(in|up)|log ?in|share)\b/i.test(textOf(el));
     const near = [...clip.parentElement.querySelectorAll('*')]
       .filter((el) => el.matches(CONTROL) || made(el))
       .map((el) => ({ el, r: el.getBoundingClientRect() }))
