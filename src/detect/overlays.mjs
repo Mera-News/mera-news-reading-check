@@ -53,7 +53,7 @@ export async function findBlocker(page, article) {
   const corners = [];
   for (const part of parts) {
     part.first = buttons.length;
-    for (const b of part.buttons) {
+    for (const [i, b] of part.buttons.entries()) {
       if (b.close) closers.push(buttons.length);
       if (b.corner) corners.push(buttons.length);
       buttons.push({
@@ -66,6 +66,8 @@ export async function findBlocker(page, article) {
         href: b.href,
         // Where a touch reaches it: the middle of the box, unless something lies over that.
         at: b.at ? { x: b.at[0] + part.x, y: b.at[1] + part.y } : null,
+        // Out of sight in a box that scrolls inside itself: where to find it again, to scroll to it.
+        scroll: b.scroll ? { frame: part.frame, i, x: part.x, y: part.y } : null,
       });
     }
   }
@@ -94,7 +96,20 @@ export async function findBlocker(page, article) {
 }
 
 export async function tapButton(page, blocker, index) {
-  const { box, at } = blocker.buttons[index];
+  const { box, scroll } = blocker.buttons[index];
+  let { at } = blocker.buttons[index];
+  if (scroll) {
+    // The reader scrolls the box until the control shows.
+    const shown = await scroll.frame.evaluate((i) => {
+      const el = window[Symbol.for('reading-check.buttons')]?.[i];
+      if (!el?.isConnected) return null;
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, scroll.i).catch(() => null);
+    if (shown) at = { x: shown.x + scroll.x, y: shown.y + scroll.y };
+    await page.waitForTimeout(300);
+  }
   await page.touchscreen.tap(at?.x ?? (box.left + box.right) / 2, at?.y ?? (box.top + box.bottom) / 2);
   const quiet = () => new Promise((resolve) => {
     let idle = setTimeout(resolve, 500);
@@ -120,6 +135,10 @@ function loadAutoconsent() {
 }
 
 const SLOT = 'reading-check.consent';
+// Platforms the engine knows in code, with no written rule: the controls its code taps.
+const BUILT_IN = [
+  { name: 'Onetrust', optIn: [{ click: '#onetrust-accept-btn-handler' }], optOut: [{ click: '#onetrust-reject-all-handler' }] },
+];
 
 async function consentIn(part) {
   const { engine, rules } = loadAutoconsent();
@@ -130,7 +149,7 @@ async function consentIn(part) {
     try { return !pattern || new RegExp(pattern).test(url); } catch { return false; }
   });
   try {
-    await frame.evaluate(listen, { slot: SLOT, rules: mine });
+    await frame.evaluate(listen, { slot: SLOT, rules: mine, builtIn: BUILT_IN });
     await frame.evaluate(engine);
     const found = await frame.evaluate(settle, SLOT);
     if (!found) return null;
@@ -142,7 +161,7 @@ async function consentIn(part) {
 }
 
 // In the page: stand in for the extension's background script, and never let the engine act.
-function listen({ slot, rules }) {
+function listen({ slot, rules, builtIn }) {
   const quiet = { lifecycle: false, rulesteps: false, detectionsteps: false, evals: false, errors: false, messages: false, waits: false };
   const config = {
     enabled: true, autoAction: null, enablePrehide: false, detectRetries: 0, isMainWorld: true,
@@ -159,7 +178,7 @@ function listen({ slot, rules }) {
       if (m.type === 'report' && m.state.lifecycle === 'nothingDetected') resolve(null);
     };
   });
-  window[Symbol.for(slot)] = { rules, done };
+  window[Symbol.for(slot)] = { rules: [...rules, ...builtIn], done };
 }
 
 // In the page: the platform found, and its reject and accept controls when one tap on this screen does it.

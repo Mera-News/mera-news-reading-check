@@ -361,9 +361,14 @@ async function visit(s, v, index, moved = null) {
       const accept = refuse == null && j.proceed != null && !times(j.proceed) && CONSENT.includes(j.kind)
         && !j.low.includes('kind') && !j.low.includes('proceed')
         && (!way || (gate && new URL(way).host === new URL(v.url).host));
+      // A box the model cannot place, or reads as one that sells without being sure of it, still
+      // gets the way on it names tried before the walk gives up. Never one the model is sure sells.
+      const unplaced = j.kind_by !== 'rule' && (j.low.includes('kind') || (j.kind === 'paywall' && j.kind_confidence < WALL_BOX_SURE));
+      const onward = !accept && refuse == null && unplaced && j.proceed != null && !times(j.proceed) && !j.low.includes('proceed')
+        && (!way || (gate && new URL(way).host === new URL(v.url).host));
       // With no other way, the same control gets one more tap: the first can come too early.
       const once = j.button ?? ruled;
-      const button = accept ? j.proceed : refuse ?? (times(once) === 1 ? once : null);
+      const button = accept || onward ? j.proceed : refuse ?? (times(once) === 1 ? once : null);
       // No way out right after a tap: the box may be between two states. Look once more.
       if (button == null && fresh) {
         fresh = false;
@@ -395,7 +400,7 @@ async function visit(s, v, index, moved = null) {
         // A notice that was only away while a tap of the tool's own was at work never went.
         if (failed) Object.assign(entry, { taps_to_clear: null, returned: returnedBefore });
       }
-      if (j.low.includes(accept ? 'proceed' : 'button')) low(`blocker_${n}.button`);
+      if (j.low.includes(accept || onward ? 'proceed' : 'button')) low(`blocker_${n}.button`);
       const from = place();
       tried.push(mark(button));
       fresh = true;
@@ -409,7 +414,7 @@ async function visit(s, v, index, moved = null) {
       page.off('request', leaves);
       if (going) await page.waitForURL((url) => whereOf(url.href) !== from, { waitUntil: 'domcontentloaded', timeout: 10_000 }).catch(() => {});
       taps++;
-      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[button]?.label ?? '').slice(0, 80), chosen_by: accept ? j.proceed_by : j.chosen_by });
+      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[button]?.label ?? '').slice(0, 80), chosen_by: accept || onward ? j.proceed_by : j.chosen_by });
       await closeNewTabs();
       if (place() !== from) {
         left = true;

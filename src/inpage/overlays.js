@@ -115,23 +115,51 @@
   const names = (n) => [n.id, n.getAttribute('class'), n.getAttribute('alt'), n.getAttribute('src')?.split(/[/?#]/).findLast((p) => /\.\w+$/.test(p)), n.getAttribute('href')?.split('#')[1]]
     .join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
   const iconClose = (el) => ICON.test(names(el)) || [...el.querySelectorAll('svg,use,img,i,span')].some((n) => ICON.test(names(n)));
+  // An empty sheet of a control's own size that shows a pointer takes the touch for the control under it.
+  const veils = (top, r) => {
+    const t = top.getBoundingClientRect();
+    return !top.children.length && !clean(top.innerText) && getComputedStyle(top).cursor === 'pointer'
+      && t.width <= r.width * 1.5 && t.height <= r.height * 1.5;
+  };
   // Where a touch reaches el, the middle of its box first: a control under another box closes
   // nothing, and one half under it is tapped on the half that shows.
   const touch = (el, r) => [[0.5, 0.5], [0.85, 0.5], [0.15, 0.5], [0.5, 0.2], [0.5, 0.8]]
     .map(([fx, fy]) => [Math.min(vw - 1, Math.max(0, r.left + r.width * fx)), Math.min(vh - 1, Math.max(0, r.top + r.height * fy))])
     .find(([x, y]) => {
-      for (let n = topAt(x, y); n; n = n.parentNode ?? n.host) if (n === el) return true;
-      return false;
+      const top = topAt(x, y);
+      for (let n = top; n; n = n.parentNode ?? n.host) if (n === el) return true;
+      return !!top && veils(top, r);
     }) ?? null;
+  // The box inside the overlay that el scrolls in, when el lies outside the part of it that shows.
+  const scrolledOut = (el, r, root) => {
+    for (let n = el.parentElement; n && root.contains(n); n = n.parentElement) {
+      if (!/auto|scroll|overlay/.test(getComputedStyle(n).overflowY) || n.scrollHeight <= n.clientHeight + 1) continue;
+      const s = n.getBoundingClientRect();
+      return r.bottom > Math.min(vh, s.bottom) || r.top < Math.max(0, s.top);
+    }
+    return false;
+  };
   const elements = [];
   const buttons = [];
   const texts = [];
-  // `box`: the overlay el is in.
-  const visit = (el, box) => {
+  // `box`: the overlay el is in, and `root` its element.
+  const visit = (el, box, root) => {
     const r = el.getBoundingClientRect();
     const onScreen = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw && shown(el);
     // A box marked as a button that holds controls of its own is their holder, not one of them.
     const control = el.matches(CONTROL) && !el.querySelector(CONTROL);
+    // A control further down an overlay that scrolls inside itself: the reader scrolls to it.
+    if (control && r.width > 0 && r.height > 0 && shown(el) && scrolledOut(el, r, root)) {
+      const label = clean(el.matches('input') ? el.value : el.innerText) || clean(el.getAttribute('aria-label')) || clean(el.getAttribute('title'));
+      elements.push(el);
+      buttons.push({
+        label: label.slice(0, 80), role: el.getAttribute('role') || (el.matches('a') ? 'link' : 'button'),
+        box: { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) },
+        at: null, close: false, corner: false, scroll: true,
+        href: el.matches('a[href]') && !/^(#|javascript:)/i.test(el.getAttribute('href').trim()) ? el.href : null,
+      });
+      return;
+    }
     const clickSized = r.width >= 8 && r.height >= 8 && r.width <= 96 && r.height <= 96;
     // A plain box is a control when it shows a pointer its parent does not and says in a few words what it does.
     const plain = onScreen && !control && !el.matches('label,input,select,textarea') && getComputedStyle(el).cursor === 'pointer'
@@ -166,11 +194,11 @@
         return;
       }
     }
-    for (const child of el.children) visit(child, box);
+    for (const child of el.children) visit(child, box, root);
     if (el.shadowRoot) {
       for (const child of el.shadowRoot.children) {
         if (shown(child)) texts.push(clean(child.innerText));
-        visit(child, box);
+        visit(child, box, root);
       }
     }
   };
@@ -187,7 +215,7 @@
   const used = big.length ? [...big, ...onBig] : outer;
   for (const root of used) {
     texts.unshift(clean(root.innerText));
-    visit(root, whole ? { top: 0, right: vw, width: vw, height: vh } : root.getBoundingClientRect());
+    visit(root, whole ? { top: 0, right: vw, width: vw, height: vh } : root.getBoundingClientRect(), root);
   }
 
   // Google's anchor ad folds away by a grip drawn in a closed shadow tree, which no scan reaches:

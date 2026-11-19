@@ -344,6 +344,11 @@ For each article, in order. A screenshot is taken at every step named in bracket
    refusal on a consent notice put up is that notice's next screen, whatever it sells, and is one
    wherever the session meets it again. A box of another kind that such a refusal put up and that
    has no way out gets the page opened again, once, like the row of ads.
+   A box whose kind the model is unsure of (or reads as one that sells with confidence under 0.8)
+   still gets the way on the model names tried before the walk gives up, under the same guard
+   against links. A control below the visible part of a box that scrolls inside itself is listed,
+   and the box is scrolled to it before the tap. A control under an empty sheet of its own size
+   that shows a pointer is tapped through the sheet.
    A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
    the page or still covers the article at the end, unless a wall was detected, in which case it
    is `wall`. A wall is detected by the page's markup and measured text, or, when a box left
