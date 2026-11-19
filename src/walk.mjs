@@ -25,6 +25,11 @@ const WALLS = ['signup', 'lead_in', 'hard'];
 // How sure the reading of a box as one that sells must be before the box is put to the model as a wall:
 // a notice that offers ads or a subscription is read as one at about half this.
 const WALL_BOX_SURE = 0.8;
+// How long a reader sits through an ad a box makes them watch, how often the tool looks, and how
+// long an ad that shows no count is left alone before its close mark is tried.
+const AD_WAIT_MS = 60_000;
+const AD_POLL_MS = 2000;
+const AD_QUIET_MS = 30_000;
 const PROXY_ERROR = /ERR_PROXY_|ERR_TUNNEL_CONNECTION_FAILED/;
 const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot|Client Challenge)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource|perfdrive\.com|Radware Block Page|think that you are a bot|confirm you are human|awswaf|Enter the characters seen in the image/i;
 // A captcha frame or widget on the page. The tool never solves one.
@@ -239,6 +244,47 @@ async function visit(s, v, index, moved = null) {
     return !again || (again.top != null && Math.abs(again.top - found.top + (now - y)) < 4);
   }
 
+  // The reader has tapped the control of a box that plays an ad before it lets them on. Waits until
+  // nothing covers the page and returns null, or returns what is still up when the wait is over or
+  // the gate is back. While what the ad shows keeps changing (a count, a bar) nothing is tapped: a
+  // close mark then gives the reward up. Once it has stood still for two looks its close mark is
+  // tapped, once; an ad that never showed a change gets that tap only after AD_QUIET_MS.
+  async function sitThrough(gate, entry, tapped) {
+    const since = Date.now();
+    let up = null;
+    let last = null;
+    let still = 0;
+    let moved = false;
+    let seen = false;
+    let closed = false;
+    while (Date.now() - since < s.adWaitMs) {
+      await settle(AD_POLL_MS);
+      up = await findBlocker(page, article);
+      if (!up) return null;
+      if (gate && up.text.slice(0, 80) === gate) {
+        // The gate again after the ad was up: the reward was not given.
+        if (seen) return up;
+        continue;
+      }
+      seen = true;
+      const now = `${up.text}|${up.buttons.length}`;
+      if (now !== last) {
+        moved ||= last !== null;
+        last = now;
+        still = 0;
+        continue;
+      }
+      still++;
+      if (closed || up.rule_button == null || still < 2 || !(moved || Date.now() - since >= AD_QUIET_MS)) continue;
+      closed = true;
+      await tapButton(page, up, up.rule_button);
+      tapped();
+      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (up.buttons[up.rule_button].label ?? '').slice(0, 80), chosen_by: 'rule' });
+      await closeNewTabs();
+    }
+    return up ?? (await findBlocker(page, article));
+  }
+
   // Clears whatever covers the article. A box that stays does not end the walk unless it locks
   // the page: the reader scrolls on, and what counts is whether the article can be read at its end.
   async function clear(trigger) {
@@ -350,7 +396,7 @@ async function visit(s, v, index, moved = null) {
       // A refusal that put an ad with no way out in the notice's place did not refuse. The reader
       // opens the page again, where that refusal counts as none. Once, and only when a second look
       // finds the ad still without a way out.
-      if (entry && !back && refusing && !reopened && j.kind === 'ad' && j.button == null && ['consent', 'age_gate'].includes(entry.kind)) {
+      if (entry && !back && refusing && !reopened && ['ad', 'ad_gate'].includes(j.kind) && j.button == null && ['consent', 'age_gate'].includes(entry.kind)) {
         if (fresh) {
           fresh = false;
           await settle(1500);
@@ -402,9 +448,11 @@ async function visit(s, v, index, moved = null) {
       const follows = run.length > 1 && run.at(-1) === entry && CONSENT.includes(run.at(-2).kind) && !['paywall', 'newsletter'].includes(j.kind);
       const onward = !accept && refuse == null && (unplaced || follows) && j.proceed != null && !times(j.proceed) && !j.low.includes('proceed')
         && (!way || (gate && new URL(way).host === new URL(v.url).host));
+      // A box whose only way on plays an ad: the reader taps it and sits through the ad.
+      const plays = !accept && refuse == null && entry.kind === 'ad_gate' && j.kind === 'ad_gate' && j.proceed != null && !times(j.proceed) && !j.low.includes('proceed') && !way;
       // With no other way, the same control gets one more tap: the first can come too early.
       const once = j.button ?? ruled;
-      const button = accept || onward ? j.proceed : refuse ?? (times(once) === 1 ? once : null);
+      const button = accept || onward || plays ? j.proceed : refuse ?? (times(once) === 1 ? once : null);
       // No way out right after a tap: the box may be between two states. Look once more.
       if (button == null && fresh) {
         fresh = false;
@@ -436,7 +484,7 @@ async function visit(s, v, index, moved = null) {
         // A notice that was only away while a tap of the tool's own was at work never went.
         if (failed) Object.assign(entry, { taps_to_clear: null, returned: returnedBefore });
       }
-      if (j.low.includes(accept || onward ? 'proceed' : 'button')) low(`blocker_${n}.button`);
+      if (j.low.includes(accept || onward || plays ? 'proceed' : 'button')) low(`blocker_${n}.button`);
       const from = place();
       tried.push(mark(button));
       pending = true;
@@ -453,8 +501,22 @@ async function visit(s, v, index, moved = null) {
       page.off('request', leaves);
       if (going) await page.waitForURL((url) => whereOf(url.href) !== from, { waitUntil: 'domcontentloaded', timeout: 10_000 }).catch(() => {});
       taps++;
-      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[button]?.label ?? '').slice(0, 80), chosen_by: accept || onward ? j.proceed_by : j.chosen_by });
+      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[button]?.label ?? '').slice(0, 80), chosen_by: accept || onward || plays ? j.proceed_by : j.chosen_by });
       await closeNewTabs();
+      if (plays) {
+        const since = Date.now();
+        const up = await sitThrough(text.slice(0, 80), entry, () => { taps++; });
+        entry.ad_wait_ms = Date.now() - since;
+        image = await shot(`cleared_${n}`, 'After the ad');
+        article = (await locate()) ?? article;
+        if (up) {
+          close(false);
+          if (up.top != null) left_up.push({ top: up.top, largest: up.largest });
+          return !up.locked;
+        }
+        fresh = false;
+        continue;
+      }
       if (place() !== from) {
         left = true;
         if (gate) {
@@ -780,7 +842,7 @@ async function visit(s, v, index, moved = null) {
 
 async function attempt(s, proxy, options) {
   const { browser, site, agent } = s;
-  Object.assign(s, { proxy, reserved: false, translation: null });
+  Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS });
   const visits = [];
   s.result.visits = visits;
   await rm(s.dir, { recursive: true, force: true });

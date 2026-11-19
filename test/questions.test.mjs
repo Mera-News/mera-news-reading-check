@@ -11,7 +11,8 @@ test('blockerRequest builds state and questions', () => {
   assert.deepEqual(Object.keys(r.questions.button.criteria), ['b1', 'b2', 'none']);
   assert.deepEqual(Object.keys(r.questions.proceed.criteria), ['b1', 'b2', 'none']);
   assert.equal(r.questions.has_reject.type, 'noul');
-  assert.equal(Object.keys(r.questions.kind.criteria).length, 8);
+  assert.equal(Object.keys(r.questions.kind.criteria).length, 9);
+  assert.ok('ad_gate' in r.questions.kind.criteria);
 });
 
 test('readBlocker, confident', () => {

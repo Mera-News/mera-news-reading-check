@@ -1,5 +1,5 @@
 // Facts to scores, exactly as RUBRIC.md says. Pure: no I/O.
-export const RUBRIC_VERSION = 2;
+export const RUBRIC_VERSION = 3;
 
 const D = (criterion, points, label) => ({ criterion, points, label });
 export const DEDUCTIONS = {
@@ -8,6 +8,7 @@ export const DEDUCTIONS = {
   overlay_on_idle: D('popups', 25, 'Overlay appeared while idle'),
   overlay_many_taps: D('popups', 15, 'Overlay took more than one tap to clear'),
   overlay_returned: D('popups', 15, 'Overlay came back after being cleared'),
+  overlay_ad_gate: D('popups', 45, 'Overlay let the reader on only after an ad'),
   body_tap_opened: D('popups', 40, 'Tapping article text opened something'),
   notification_ask: D('popups', 15, 'Asked for notification permission'),
   install_prompt: D('popups', 10, 'App install prompt'),
@@ -42,6 +43,9 @@ export const DEDUCTIONS = {
 export const WEIGHTS = { popups: 25, ads: 20, paywall: 20, structure: 20, translation: 15 };
 const CRITERIA = Object.keys(WEIGHTS);
 
+// A box the reader got past by watching the ad it asked for.
+const adGate = (b) => b.cleared && b.ad_wait_ms != null;
+
 // Each rater returns [[key, points], ...], the rows that applied.
 function popups(v) {
   const out = [];
@@ -49,7 +53,8 @@ function popups(v) {
     if (b.compliant_consent) continue;
     const base = { load: 'overlay_at_load', scroll: 'overlay_on_scroll', idle: 'overlay_on_idle' }[b.trigger];
     if (base) out.push([base, DEDUCTIONS[base].points]);
-    if (b.taps_to_clear > 1 || (!b.cleared && v.outcome === 'could_not_clear')) out.push(['overlay_many_taps', 15]);
+    if (adGate(b)) out.push(['overlay_ad_gate', 45]);
+    else if (b.taps_to_clear > 1 || (!b.cleared && v.outcome === 'could_not_clear')) out.push(['overlay_many_taps', 15]);
     if (b.returned) out.push(['overlay_returned', 15]);
   }
   const t = v.body_tap;
@@ -158,7 +163,7 @@ const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
 // A wall with nothing readable, or an overlay that took more than one tap or could not be closed.
 const blocking = (v) =>
-  v.paywall?.level === 'hard' || stuckOnOverlay(v) || v.blockers.some((b) => !b.compliant_consent && b.taps_to_clear > 1);
+  v.paywall?.level === 'hard' || stuckOnOverlay(v) || v.blockers.some((b) => !b.compliant_consent && b.taps_to_clear > 1 && !adGate(b));
 
 export function score(result) {
   if (result.status !== 'rated') return { scores: null, lead: null };

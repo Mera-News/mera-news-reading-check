@@ -34,6 +34,7 @@ const rows = [
   ['overlay_on_idle', (v) => ({ ...v, blockers: [blocker({ trigger: 'idle' })] }), null, 25],
   ['overlay_many_taps', (v) => ({ ...v, blockers: [blocker({ taps_to_clear: 2 })] }), null, 50],
   ['overlay_returned', (v) => ({ ...v, blockers: [blocker({ returned: true })] }), null, 50],
+  ['overlay_ad_gate', (v) => ({ ...v, blockers: [blocker({ kind: 'ad_gate', trigger: 'idle', ad_wait_ms: 31_000 })] }), null, 70],
   ['body_tap_opened', (v) => ({ ...v, body_tap: { new_tab: true, navigated: false, overlay: false } }), null, 40],
   ['notification_ask', (v) => ({ ...v, native_asks: { notification: true, install: false } }), null, 15],
   ['install_prompt', (v) => ({ ...v, native_asks: { notification: false, install: true } }), null, 10],
@@ -146,6 +147,18 @@ test('the cap applies on 2 of 3 visits and not on 1', () => {
   assert.ok(one.overall > 40);
   const wall = () => visit({ outcome: 'wall', taps_to_read: null, ...{ paywall: { ...visit().paywall, level: 'hard' } } });
   assert.equal(score(site([wall(), wall()])).scores.capped, true);
+});
+
+test('a box passed by watching its ad costs more than any box that closes, and never caps', () => {
+  const worstClosable = score(site([visit({ blockers: [blocker({ taps_to_clear: 3, returned: true })] })])).scores.criteria.popups.score;
+  const gate = () => visit({ blockers: [blocker({ kind: 'ad_gate', trigger: 'idle', taps_to_clear: 2, ad_wait_ms: 31_000 })] });
+  const { scores } = score(site([gate(), gate()]));
+  assert.ok(scores.criteria.popups.score < worstClosable);
+  assert.deepEqual(scores.criteria.popups.deductions, ['overlay_on_idle', 'overlay_ad_gate']);
+  assert.equal(scores.capped, false);
+  // Closed by a close mark of its own, with no ad watched, it is a box like any other.
+  const shut = visit({ blockers: [blocker({ kind: 'ad_gate' })] });
+  assert.deepEqual(score(site([shut])).scores.criteria.popups.deductions, ['overlay_at_load']);
 });
 
 test('a non-rated status gives null scores and lead', () => {

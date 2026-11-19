@@ -45,7 +45,7 @@ function facts(r, c) {
     if (c === 'popups') {
       const rows = [['Outcome', v.outcome]];
       v.blockers.forEach((b, n) => {
-        rows.push([`Overlay ${n + 1}`, `${b.kind}, seen ${b.trigger === 'tap' ? 'after a tap' : b.trigger === 'load' ? 'at load' : `on ${b.trigger}`}, covers ${pct(b.coverage)}, ${b.compliant_consent ? 'compliant consent notice, ' : ''}taps to clear ${b.taps_to_clear ?? 'never cleared'}${b.returned ? ', came back' : ''}`]);
+        rows.push([`Overlay ${n + 1}`, `${b.kind}, seen ${b.trigger === 'tap' ? 'after a tap' : b.trigger === 'load' ? 'at load' : `on ${b.trigger}`}, covers ${pct(b.coverage)}, ${b.compliant_consent ? 'compliant consent notice, ' : ''}taps to clear ${b.taps_to_clear ?? 'never cleared'}${b.ad_wait_ms != null ? `, the reader waited ${Math.round(b.ad_wait_ms / 1000)} s on an ad` : ''}${b.returned ? ', came back' : ''}`]);
         if (b.text) rows.push(['Its words', b.text]);
       });
       if (!v.blockers.length) rows.push(['Overlays', 'none']);

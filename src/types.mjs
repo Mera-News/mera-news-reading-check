@@ -38,7 +38,8 @@
  */
 
 /**
- * @typedef {'consent'|'newsletter'|'paywall'|'app_prompt'|'notification'|'ad'|'age_gate'|'other'} BlockerKind
+ * @typedef {'consent'|'newsletter'|'paywall'|'app_prompt'|'notification'|'ad'|'ad_gate'|'age_gate'|'other'} BlockerKind
+ *   ad_gate: a box whose only way on is a control that plays an ad.
  * @typedef {'load'|'scroll'|'idle'|'tap'} BlockerTrigger
  * @typedef {'rule'|'decision'|'llm'} JudgedBy
  */
@@ -61,6 +62,8 @@
  * @property {number|null} taps_to_clear Null when it was never cleared.
  * @property {boolean} cleared
  * @property {boolean} returned          It came back after being cleared.
+ * @property {number} [ad_wait_ms]       Set on an ad_gate whose control was tapped: how long the reader was made to
+ *                                       wait, until the ad was gone or the wait was given up.
  */
 
 /**

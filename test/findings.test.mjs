@@ -50,6 +50,7 @@ test('every finding key is listed in FINDING_KEYS and carries exactly the values
   const scenarios = [
     site([visit({ blockers: [blocker({ taps_to_clear: 2, returned: true })], native_asks: { notification: true, install: true }, body_tap: { new_tab: true, navigated: false, overlay: false } })]),
     site([visit({ blockers: [blocker({ trigger: 'scroll' }), blocker({ trigger: 'idle' })] })]),
+    site([visit({ blockers: [blocker({ kind: 'ad_gate', ad_wait_ms: 31_400 })] })]),
     site([visit({ outcome: 'could_not_clear', blockers: [blocker({ cleared: false, taps_to_clear: null })] })]),
     site([visit({ ads: { ...v0.ads, density: 0.4, sticky_max_share: 0.4, autoplay_sound: true, docking_video: true } })]),
     ...['metered', 'signup', 'lead_in', 'hard'].map((l) => site([pay(l)])),

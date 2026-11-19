@@ -1,6 +1,6 @@
 # The reading check rubric
 
-Rubric version: 2
+Rubric version: 3
 
 This is how a news article page is judged. It is the single source for every score the tool
 reports. `src/score.mjs` implements exactly what is written here, and a result carries the rubric
@@ -43,6 +43,16 @@ Start at 100 and subtract, per overlay that is not a compliant consent notice:
 | It appeared while the reader was idle | 25 |
 | It took more than one tap to clear, or could not be cleared at all | 15 more |
 | It came back after being cleared | 15 more |
+| The only way past it was to watch an ad | 45 more |
+
+**A box that makes the reader watch an ad.** Some boxes offer one way on: a control that plays an
+ad, after which the article can be read. The tool taps it, waits for the ad to end (60 seconds at
+most) and reads on, so the visit is judged like any other that was read. This is the worst box a
+reader can get past, and it costs more than any box that closes: 45 points on top of the row for
+when it appeared. The taps the ad takes are not charged again as "more than one tap", and the
+visit does not count toward the overall cap. The time the reader was made to wait is recorded. An
+ad that is still up when the wait is over leaves a box that could not be cleared. A box of this
+kind that also has a close control of its own is closed by that, and is a box like any other.
 
 Also subtract:
 
@@ -160,7 +170,7 @@ The weighted mean of the criteria that were rated, with the weights rescaled ove
 There is an overall score whenever at least one criterion was rated.
 
 **Cap.** The overall score is capped at 40 when, on 2 or more of the site's visits, either a
-blocking overlay took more than one tap to clear or could not be cleared, or the reader met a wall with nothing readable.
+blocking overlay took more than one tap to clear or could not be cleared (a box passed by watching its ad is not one), or the reader met a wall with nothing readable.
 
 ## What is never scored
 

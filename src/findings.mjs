@@ -17,6 +17,7 @@ export const FINDING_KEYS = {
   overlay_on_idle: ['taps'],
   overlay_many_taps: ['cleared'],
   overlay_returned: [],
+  overlay_ad_gate: ['seconds'],
   body_tap_opened: [],
   notification_ask: [],
   install_prompt: [],
@@ -58,6 +59,7 @@ const TEXT = {
   overlay_many_taps: ({ visits }) => visits.some(stuckOnOverlay)
     ? ['A box over the article could not be closed.', { cleared: 'no' }]
     : ['Closing a box over the article takes more than one tap.', { cleared: 'yes' }],
+  overlay_ad_gate: ({ visits }) => { const seconds = Math.round(Math.max(0, ...visits.flatMap((v) => v.blockers.filter((b) => b.cleared && b.ad_wait_ms != null).map((b) => b.ad_wait_ms))) / 1000); return [`A box lets the reader go on only after watching an ad, a wait of ${plural(seconds, 'second')}.`, { seconds }]; },
   overlay_returned: () => ['A box comes back after the reader closes it.', {}],
   body_tap_opened: () => ['Tapping plain article text opens another page, a new tab or a box.', {}],
   notification_ask: () => ['The page asks to send notifications before the reader has asked for anything.', {}],

@@ -246,7 +246,8 @@ export const MARGIN_FLOOR = 0.15;      // so is a top-two gap below this
 export function blockerRequest(blocker, { lang })           // -> request
 export function readBlocker(answers, blocker)
 // -> { kind, kind_confidence, has_reject, button: number|null, proceed: number|null, low: string[] }
-//    proceed: the control that makes a box with no refusal go away (accept, continue, close).
+//    proceed: the control that makes a box with no refusal go away (accept, continue, close,
+//    or the control that plays the ad on a box that asks for one).
 
 export function endRequest({ wall_text, after_article, lang, visible_chars })   // -> request
 export function readEnd(answers)
@@ -268,7 +269,7 @@ export class ProxyUnavailable extends Error {}
 ### `src/score.mjs`, `src/findings.mjs`, `src/report.mjs`
 
 ```js
-export const RUBRIC_VERSION = 2;
+export const RUBRIC_VERSION = 3;
 export function score(result)                 // -> { scores: Scores, lead: Lead }
 export function lost(result)                  // -> [{ criterion, key, points }], used by findings
 export function findings(result, scores)      // -> Finding[]: { criterion, key, text, values, guide }
@@ -367,6 +368,15 @@ For each article, in order. A screenshot is taken at every step named in bracket
    the lifted box that holds it in the markup is a box of its own. An element with nothing in it
    and nothing drawn covers nothing, though it still takes the touch. A box still up right after
    a tap on it is looked at once more 1.5 s later before anything is tapped again.
+   A box the model reads as an `ad_gate` (the reader is told to watch an ad to go on), with no
+   refusal and a sure way on, has that control tapped. The walk then looks every 2 s, for 60 s at
+   most, until nothing covers the page. While what the ad shows keeps changing (a count, a bar)
+   nothing is tapped, since a close mark then gives the reward up and puts the gate back. Once the
+   ad has stood still for two looks its one close mark is tapped, once; an ad that never showed a
+   change gets that tap only after 30 s. The wait is stored on the blocker as `ad_wait_ms`, and
+   the visit goes on as usual. The gate seen again after the ad, or anything still up when the
+   wait is over, leaves the box not cleared. An ad gate that a refusal on a consent notice put up
+   is treated like the row of ads above: the page is opened again and the accept path is taken.
    A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
    the page or still covers the article at the end, unless a wall was detected, in which case it
    is `wall`. A wall is detected by the page's markup and measured text, or, when a box left

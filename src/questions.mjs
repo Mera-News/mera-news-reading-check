@@ -12,6 +12,7 @@ const KINDS = {
   app_prompt: 'Asks the reader to install or open the publisher\'s app.',
   notification: 'Asks permission to send push notifications.',
   ad: 'An advertisement or promotion that covers the page.',
+  ad_gate: 'Tells the reader to watch an ad before they can go on reading.',
   age_gate: 'Asks the reader to confirm their age or location before entering.',
   other: 'Anything else, or not clear.',
 };
@@ -46,12 +47,12 @@ export function blockerRequest(blocker, { lang }) {
       has_reject: { type: 'noul', instructions: 'Does this box offer, on this screen, a way to refuse or to continue without accepting? A refusal that costs money or needs a subscription does not count.' },
       button: {
         type: 'choice',
-        instructions: 'Which control would a reader tap to get back to the article without accepting, subscribing, signing up or paying? A control that refuses and pays, or that opens settings, more options or an offer, is not one. Pick none if there is no such control.',
+        instructions: 'Which control would a reader tap to get back to the article without accepting, subscribing, signing up, paying or watching an ad? A control that refuses and pays, that plays an ad, or that opens settings, more options or an offer, is not one. Pick none if there is no such control.',
         criteria: { ...criteria, none: 'No control does that.' },
       },
       proceed: {
         type: 'choice',
-        instructions: 'Suppose the box offers no way to refuse. Which control would a reader tap to make it go away and get on to the article, such as accept, agree, continue or close? Pick none if no control leads on, or if the only ones subscribe, sign up, log in, pay or open settings.',
+        instructions: 'Suppose the box offers no way to refuse. Which control would a reader tap to make it go away and get on to the article, such as accept, agree, continue, close or, on a box that asks for it, watch an ad? Pick none if no control leads on, or if the only ones subscribe, sign up, log in, pay or open settings.',
         criteria: { ...criteria, none: 'No control does that.' },
       },
     },
