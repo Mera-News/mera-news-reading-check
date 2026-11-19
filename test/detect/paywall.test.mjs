@@ -83,3 +83,29 @@ test('paywalled markup with nothing cut is not certain', async (t) => {
   assert.equal(facts.rule_level, null);
   assert.equal(facts.markup_free, false);
 });
+
+// One paragraph shown, the rest held back, in a script that puts a word in a character or two.
+const JA = '市議会は火曜日の夜、古い橋をどうするかを決めるために集まり、川の両岸から多くの人が傍聴に訪れた。';
+const KO = '시의회는 화요일 저녁 오래된 다리를 어떻게 할지 결정하기 위해 모였고 강 양쪽에서 많은 주민이 방청하러 왔다. ';
+const paidHead = '<meta charset="utf-8">' + ld({ isAccessibleForFree: false, hasPart: { '@type': 'WebPageElement', isAccessibleForFree: false, cssSelector: '.paid' } });
+const cutAfter = (shown, rest) => shell(`<div id="body"><p>${shown}</p><div class="paid" style="display:none">${`<p>${rest}</p>`.repeat(8)}</div>${wall}</div>`, paidHead);
+
+test('a full paragraph in Japanese or Korean before the wall is a lead-in, and a line of it is not', async (t) => {
+  for (const [name, sentence] of [['ja', JA], ['ko', KO]]) {
+    const paragraph = sentence.repeat(4);
+    assert.ok(paragraph.length > 150 && paragraph.length < 300, `${name} ${paragraph.length}`);
+    const full = await read(t, cutAfter(paragraph, paragraph));
+    assert.deepEqual([name, full.facts.rule_level, full.facts.visible_chars], [name, 'lead_in', paragraph.trim().length]);
+    const line = await read(t, cutAfter(sentence, paragraph));
+    assert.deepEqual([name, line.facts.rule_level], [name, 'hard']);
+  }
+});
+
+test('a script written with spaces is measured as before: under 300 characters is no lead-in', async (t) => {
+  const shown = SENTENCE.repeat(2).trim();
+  assert.ok(shown.length > 150 && shown.length < 300);
+  const { facts } = await read(t, cutAfter(shown, text(1)));
+  assert.deepEqual([facts.rule_level, facts.visible_chars], ['hard', shown.length]);
+  const more = await read(t, cutAfter(SENTENCE.repeat(3).trim(), text(1)));
+  assert.equal(more.facts.rule_level, 'lead_in');
+});

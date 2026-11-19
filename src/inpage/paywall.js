@@ -52,6 +52,10 @@
   const parts = ps.map(shown);
   const visible_chars = Math.round(ps.reduce((n, p, i) => n + textOf(p).length * parts[i], 0));
   const covered = parts.some((part) => part < 1);
+  // How much was read, for telling opening lines from nothing. A Han, kana or Hangul character
+  // carries about what three letters of an alphabet do, so it counts as three.
+  const DENSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+  const lead = ps.reduce((n, p, i) => n + (textOf(p).length + 2 * (textOf(p).match(DENSE)?.length ?? 0)) * parts[i], 0);
 
   const gatedShown = gated.some((css) => {
     try {
@@ -65,7 +69,7 @@
 
   let rule_level = null;
   if (markup_free === true || (expected_chars !== null && visible_chars >= 0.9 * expected_chars && !covered)) rule_level = 'none';
-  else if (markup_free === false && cut) rule_level = visible_chars >= 300 ? 'lead_in' : 'hard';
+  else if (markup_free === false && cut) rule_level = lead >= 300 ? 'lead_in' : 'hard';
 
   // The first thing a reader sees after the text they can read, when it is not the article itself.
   let wall_text = '';

@@ -114,6 +114,11 @@ for a month to read one story.
 | The opening lines, then a wall | 20 |
 | A wall and nothing else | 0 |
 
+When the page's markup declares the wall, the opening lines count as read from 300 visible
+characters on, about 50 words. Scripts differ in how much a character says, so a Han, kana or
+Hangul character counts as three: a paragraph of Japanese, Chinese or Korean of 100 characters is
+as much reading as 300 letters of an alphabet. Every other script is counted one for one.
+
 All of a site's visits share one browser session, so a meter that counts articles is seen as a
 reader would see it. "Limited free articles" is recorded only when the page says so or declares it
 in its markup. Markup that honestly declares paywalled content (`isAccessibleForFree`) is noted in
