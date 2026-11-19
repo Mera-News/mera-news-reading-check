@@ -36,6 +36,8 @@ export async function openFakeWeb(routes) {
       await context.route('**/*', (route) => {
         const url = route.request().url();
         requests.push(url);
+        // A test's own server on this machine answers for itself: a redirect it sends is followed.
+        if (url.startsWith('http://127.0.0.1:')) return route.continue();
         const entry = lookup(url);
         if (!entry) return route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' });
         const { status = 200, headers = {}, body = '', contentType = 'text/html; charset=utf-8' } = html(entry);

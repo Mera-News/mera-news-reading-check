@@ -1,0 +1,92 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkSite } from '../../src/walk.mjs';
+import { score } from '../../src/score.mjs';
+import { articlePage, openFakeWeb, paragraphs } from './site.mjs';
+
+// What a visit is called when the page is not the article, when the clock runs out, and when a
+// wall asks only for a free account.
+
+const agent = { token: 'mera-news-reading-check', suffix: 'compatible; mera-news-reading-check/test' };
+const ld = (data) => `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
+const gated = ld({ '@type': 'NewsArticle', isAccessibleForFree: false, hasPart: { '@type': 'WebPageElement', isAccessibleForFree: false, cssSelector: '.paid' } });
+const refusal = articlePage({ body: '<p>We are sorry. This website is unavailable in your location. Error 451</p>' });
+
+const routes = {
+  // The site answers with the status for a page withheld for legal reasons.
+  'https://legal.test/story': { status: 451, body: refusal },
+  // The article reads to its end. Back at the top, the page stops answering.
+  'https://hang.test/story': articlePage({
+    after: `<script>addEventListener('scroll', () => { if (scrollY > 1000) window.down = true; if (window.down && scrollY === 0) for (;;); });</script>`,
+  }),
+
+  // Declared as not free, and cut after three paragraphs by a box that asks for a free account.
+  'https://free-account.test/story': articlePage({ head: gated, body: `${paragraphs(3)}<div><h2>Keep reading. It is free.</h2><a href="/join">Create a free account</a></div>` }),
+};
+
+const choice = (c, p = 0.9) => ({ type: 'choice', choice: c, probabilities: { [c]: p }, confidence: p });
+// Reads a block that offers a free account as a sign-up wall, with the confidence given.
+const decider = (sure = 0.9) => ({
+  backend: 'local', model: 'fake', fallback: async () => null,
+  decide: async ({ state, questions }) => (questions.level
+    ? { level: choice(/free account/i.test(state.block_after_text) ? 'signup' : 'none', sure), end_unclear: { type: 'score', score: 0, confidence: 0.9 } }
+    : null),
+});
+
+// A site that sends every reader from this region to one page, which says the same with status 200.
+const region = createServer((req, res) => {
+  if (req.url === '/story') return res.writeHead(302, { location: '/unavailable-location/' }).end();
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(refusal);
+});
+
+let web;
+let outDir;
+before(async () => {
+  web = await openFakeWeb(routes);
+  outDir = await mkdtemp(join(tmpdir(), 'rc-outcomes-'));
+  await new Promise((resolve) => region.listen(0, '127.0.0.1', resolve));
+});
+after(async () => {
+  await web?.browser.close();
+  region.close();
+});
+
+async function check(host, { model = decider(), ...options } = {}) {
+  const site = { id: host, urls: [host.startsWith('http') ? `${host}/story` : `https://${host}/story`] };
+  const result = await checkSite({ browser: web.browser, site, agent, decider: model, options: { outDir, translatePass: false, fetchText: web.fetchText, ...options } });
+  return { result, visit: result.visits[0], criteria: score(result).scores?.criteria };
+}
+
+describe('what a visit is called', { concurrency: 2 }, () => {
+  it('reports a page withheld from the reader\'s region as blocked, by its status or by the page it is sent to', async () => {
+    for (const host of ['legal.test', `http://127.0.0.1:${region.address().port}`]) {
+      const { result, visit } = await check(host);
+      assert.deepEqual([host, result.status, visit.outcome, visit.reason], [host, 'blocked', 'blocked', 'http_451']);
+      assert.equal(score(result).scores, null);
+    }
+  });
+
+  it('keeps a visit as read when the clock runs out after the article was read to its end', async () => {
+    const { result, visit, criteria } = await check('hang.test', { visitMs: 45_000 });
+    assert.equal(result.status, 'rated');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.paywall.level, 'none');
+    assert.equal(visit.taps_to_read, 0);
+    assert.ok(visit.low_confidence.includes('timeout'));
+    assert.deepEqual(criteria.paywall, { score: 100, deductions: [] });
+    assert.equal(criteria.structure.score, null);
+  });
+
+  it('scores a wall the markup declares as a free sign-up when the model is sure its box asks only for that', async () => {
+    const { visit, criteria } = await check('free-account.test');
+    assert.equal(visit.outcome, 'wall');
+    assert.deepEqual([visit.paywall.level, visit.paywall.level_by], ['signup', 'decision']);
+    assert.deepEqual(criteria.paywall, { score: 50, deductions: ['paywall_signup'] });
+    const unsure = await check('free-account.test', { model: decider(0.3) });
+    assert.deepEqual([unsure.visit.paywall.level, unsure.visit.paywall.level_by], ['lead_in', 'rule']);
+  });
+});

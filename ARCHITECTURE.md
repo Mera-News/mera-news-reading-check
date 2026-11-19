@@ -319,6 +319,8 @@ For each article, in order. A screenshot is taken at every step named in bracket
    again under the walk is walked once more, with the first response's status and headers.
    A bot challenge or a captcha in place of the article (the common firewalls' pages, a captcha
    frame or widget) ends the visit as `blocked` with reason `challenge`.
+   A page answered with status 451, or one the reader is sent on to that is short and names
+   that status, ends the visit as `blocked` with reason `http_451`.
 2. Wait 2 s [arrive_2s], then to 6 s [arrive_6s]. Record what the first screen holds.
 3. While something covers the article: record it [blocked_N], choose a button (a rule first, then
    the decision model, then the fallback LLM), tap it, record the result [cleared_N]. At most 3
@@ -371,6 +373,10 @@ For each article, in order. A screenshot is taken at every step named in bracket
    it. A box that stays but leaves the article readable is only recorded as not cleared, and is
    charged by its trigger row. A page that reserves rights is judged
    by the rules alone here and at the end.
+   A wall the markup declares is stored as `signup` when the model is sure the block after the
+   text asks only for a free account. A visit whose clock runs out after the outcome was set to
+   `read` or `wall` keeps that outcome and what was measured by then, with `timeout` in
+   `low_confidence`.
 4. Scroll 80% of a screen at a time to the last paragraph [start, middle, end]. The first scroll
    of a visit is a touch, since some pages hold a notice back until the reader touches them. Clear any new
    blocker the same way. Tap a "continue reading" button or next-page link [continue_N] and

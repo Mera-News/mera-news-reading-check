@@ -37,7 +37,7 @@ export class ProxyUnavailable extends Error {}
 class TimedOut extends Error {}
 
 const firstLine = (error) => String(error?.message ?? error).split('\n')[0].slice(0, 200);
-const refused = (status) => [401, 403, 429].includes(status) || status >= 500;
+const refused = (status) => [401, 403, 429, 451].includes(status) || status >= 500;
 
 // Rejects after ms. The work is not stopped: the caller closes what it runs on.
 function within(ms, work) {
@@ -524,6 +524,14 @@ async function visit(s, v, index, moved = null) {
     v.reason = `http_${v.http_status}`;
     return;
   }
+  // Sent to another address, to a short page that names the status for a page withheld by law:
+  // the site refuses this reader.
+  if (new URL(v.final_url).pathname !== new URL(v.url).pathname
+    && (await page.evaluate(() => { const t = (document.querySelector('main, article, [role="main"]') ?? document.body)?.innerText ?? ''; return t.length < 1000 && /\b451\b/.test(t); }).catch(() => false))) {
+    v.outcome = 'blocked';
+    v.reason = 'http_451';
+    return;
+  }
   if (rightsReserved({ headers: s.headers, html: await page.content() })) s.reserved = true;
 
   // 2. The first screen, at 2 s and at 6 s.
@@ -683,7 +691,11 @@ async function visit(s, v, index, moved = null) {
     low('paywall.level');
     if (level !== 'none') level = null;
   }
-  if (level) v.paywall = paywallFacts(pw, level, answered ? reply.by : 'rule');
+  // The markup that declares a wall says nothing of its price. A model sure that the block after
+  // the text asks only for a free account is heard on that.
+  const free = WALLS.includes(pw.rule_level) && pw.wall_text !== '' && end.level === 'signup' && !end.low.includes('level');
+  if (free) level = 'signup';
+  if (level) v.paywall = paywallFacts(pw, level, answered || free ? reply.by : 'rule');
   if (!level) low('paywall.level');
   if (end.low.includes('end_unclear')) low('structure.end_unclear');
   if (WALLS.includes(level)) {
@@ -772,7 +784,7 @@ async function attempt(s, proxy, options) {
     if (s.stopped) return null;
     let v = blank(url);
     try {
-      await within(VISIT_MS, visit(s, v, i + 1).catch(async (error) => {
+      await within(options.visitMs ?? VISIT_MS, visit(s, v, i + 1).catch(async (error) => {
         if (!MOVED.test(error?.message) || s.stopped) throw error;
         // The page loaded another one under the walk, as a page that reloads itself does. Let that
         // finish, then walk what the reader is left with, once.
@@ -786,7 +798,10 @@ async function attempt(s, proxy, options) {
     } catch (error) {
       if (error instanceof ProxyUnavailable) throw error;
       const timedOut = error instanceof TimedOut;
-      visits.push({ ...v, outcome: 'error', reason: timedOut ? 'timeout' : firstLine(error), taps_to_read: null });
+      // The clock ran out after the article was read to its end, or a wall was met: what was
+      // measured by then stands.
+      if (timedOut && ['read', 'wall'].includes(v.outcome)) visits.push({ ...v, low_confidence: [...v.low_confidence, 'timeout'] });
+      else visits.push({ ...v, outcome: 'error', reason: timedOut ? 'timeout' : firstLine(error), taps_to_read: null });
       // A page that hangs cannot be used again. The new session starts without the old cookies.
       if (timedOut) await open();
     }
