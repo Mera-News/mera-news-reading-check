@@ -8,8 +8,9 @@ between modules is declared in `src/types.mjs`. Scoring rules are in `RUBRIC.md`
 - **Article pages only.** A home or section page is refused, never scored.
 - **No article text is kept** beyond the headline. Facts are counts, lengths, positions, and the
   text of overlays and buttons.
-- **A failure of the tool is never a low score.** Unknown is `null`, and a criterion that could
-  not be judged is not rated.
+- **A page that opened is scored as it opened.** A site has no score only when it could not be
+  reached, refused the visit, or had no article pages. Unknown is `null`, and a criterion that
+  could not be judged for its own reason (ads not served, no wall identified) is not rated.
 - **The tool names itself.** It sends a real phone user agent with its own product token added,
   reads robots.txt and obeys it. There is no stealth mode, no captcha solving, and no retrying
   through other addresses to get past a refusal.
@@ -303,7 +304,10 @@ For each article, in order. A screenshot is taken at every step named in bracket
    `blocker_N.has_reject` is added to `low_confidence` when the model had said it was true.
    A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
    the page or still covers the article at the end, unless a wall was detected, in which case it
-   is `wall`. A box that stays but leaves the article readable is only recorded as not cleared. A page that reserves rights is judged
+   is `wall`. A `could_not_clear` visit is scored under Pop-ups (trigger row plus 15 for a box that
+   could not be cleared, counted toward the cap), whoever judged the box; Paywall is not rated for
+   it. A box that stays but leaves the article readable is only recorded as not cleared, and is
+   charged by its trigger row. A page that reserves rights is judged
    by the rules alone here and at the end.
 4. Scroll 80% of a screen at a time to the last paragraph [start, middle, end]. The first scroll
    of a visit is a touch, since some pages hold a notice back until the reader touches them. Clear any new

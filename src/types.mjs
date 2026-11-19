@@ -139,7 +139,8 @@
  * @property {'read'|'wall'|'could_not_clear'|'blocked'|'not_an_article'|'error'} outcome
  *   read: the last paragraph was reached. wall: a paywall or sign-in form stopped the reader.
  *   could_not_clear: an overlay stayed and nothing closed it, and it locks the page or still covers
- *   the article at the end. A box that stays but leaves the article readable is recorded as not
+ *   the article at the end. It is scored under Pop-ups (trigger row plus the not-cleared 15), and Paywall
+ *   is not rated. A box that stays but leaves the article readable is recorded as not
  *   cleared (`cleared: false`) and the visit is still read.
  * @property {string} [reason]                  For blocked and error.
  * @property {number|null} taps_to_read         Null unless outcome is read.

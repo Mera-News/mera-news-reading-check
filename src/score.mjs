@@ -1,5 +1,5 @@
 // Facts to scores, exactly as RUBRIC.md says. Pure: no I/O.
-export const RUBRIC_VERSION = 1;
+export const RUBRIC_VERSION = 2;
 
 const D = (criterion, points, label) => ({ criterion, points, label });
 export const DEDUCTIONS = {
@@ -49,7 +49,7 @@ function popups(v) {
     if (b.compliant_consent) continue;
     const base = { load: 'overlay_at_load', scroll: 'overlay_on_scroll', idle: 'overlay_on_idle' }[b.trigger];
     if (base) out.push([base, DEDUCTIONS[base].points]);
-    if (b.taps_to_clear > 1) out.push(['overlay_many_taps', 15]);
+    if (b.taps_to_clear > 1 || (!b.cleared && v.outcome === 'could_not_clear')) out.push(['overlay_many_taps', 15]);
     if (b.returned) out.push(['overlay_returned', 15]);
   }
   const t = v.body_tap;
@@ -106,15 +106,16 @@ function translation(t) {
   return out;
 }
 
+// A visit that ended on a box that stayed: the page opened that way, so it is scored, whoever judged the box.
+export const stuckOnOverlay = (v) => v.outcome === 'could_not_clear' && v.blockers.some((b) => !b.cleared && !b.compliant_consent);
+
 const RATERS = { popups, ads, paywall, structure };
 const FACTS = { popups: 'blockers', ads: 'ads', paywall: 'paywall', structure: 'structure' };
 
 // Why a visit is not rated for a criterion, or null when it is.
 function skip(c, v) {
   if (['blocked', 'not_an_article', 'error'].includes(v.outcome)) return v.outcome;
-  if (v.outcome === 'could_not_clear' && (c === 'popups' || c === 'paywall')) return 'could_not_clear';
-  // A box that stayed and that no model judged is not known to be an overlay.
-  if (c === 'popups' && v.blockers.some((b) => !b.cleared && b.kind_by === 'rule' && b.kind_confidence === 0)) return 'could_not_clear';
+  if (v.outcome === 'could_not_clear' && (c === 'paywall' || (c === 'popups' && !stuckOnOverlay(v)))) return 'could_not_clear';
   if (c === 'ads' && v.ads && v.ads.served === false) return 'ads_not_served';
   if (!v[FACTS[c]]) return 'no_facts';
   return null;
@@ -153,9 +154,9 @@ export function lost(result) {
 
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
-// A wall with nothing readable, or an overlay that took more than one tap.
+// A wall with nothing readable, or an overlay that took more than one tap or could not be closed.
 const blocking = (v) =>
-  v.paywall?.level === 'hard' || v.blockers.some((b) => !b.compliant_consent && b.taps_to_clear > 1);
+  v.paywall?.level === 'hard' || stuckOnOverlay(v) || v.blockers.some((b) => !b.compliant_consent && b.taps_to_clear > 1);
 
 export function score(result) {
   if (result.status !== 'rated') return { scores: null, lead: null };
@@ -173,7 +174,7 @@ export function score(result) {
   const live = CRITERIA.filter((c) => criteria[c].score !== null);
   let overall = null;
   let capped = false;
-  if (live.length >= 3) {
+  if (live.length >= 1) {
     const w = live.reduce((a, c) => a + WEIGHTS[c], 0);
     overall = live.reduce((a, c) => a + criteria[c].score * WEIGHTS[c], 0) / w;
     capped = result.visits.filter(blocking).length >= 2;

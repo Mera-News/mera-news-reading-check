@@ -1,5 +1,5 @@
 // One plain sentence per rule that cost points. Pure: no I/O.
-import { lost } from './score.mjs';
+import { lost, stuckOnOverlay } from './score.mjs';
 
 const G = 'https://mera.news/docs/guide/';
 const GUIDE = {
@@ -15,7 +15,7 @@ export const FINDING_KEYS = {
   overlay_at_load: ['taps'],
   overlay_on_scroll: ['taps'],
   overlay_on_idle: ['taps'],
-  overlay_many_taps: [],
+  overlay_many_taps: ['cleared'],
   overlay_returned: [],
   body_tap_opened: [],
   notification_ask: [],
@@ -55,7 +55,9 @@ const TEXT = {
   overlay_at_load: ({ taps }) => { const n = taps('load'); return [`A box covers the article as soon as the page opens, and it takes ${plural(n, 'tap')} to close.`, { taps: n }]; },
   overlay_on_scroll: ({ taps }) => { const n = taps('scroll'); return [`A box covers the article once the reader scrolls, and it takes ${plural(n, 'tap')} to close.`, { taps: n }]; },
   overlay_on_idle: ({ taps }) => { const n = taps('idle'); return [`A box covers the article while the reader pauses, and it takes ${plural(n, 'tap')} to close.`, { taps: n }]; },
-  overlay_many_taps: () => ['Closing a box over the article takes more than one tap.', {}],
+  overlay_many_taps: ({ visits }) => visits.some(stuckOnOverlay)
+    ? ['A box over the article could not be closed.', { cleared: 'no' }]
+    : ['Closing a box over the article takes more than one tap.', { cleared: 'yes' }],
   overlay_returned: () => ['A box comes back after the reader closes it.', {}],
   body_tap_opened: () => ['Tapping plain article text opens another page, a new tab or a box.', {}],
   notification_ask: () => ['The page asks to send notifications before the reader has asked for anything.', {}],
@@ -92,6 +94,7 @@ export function findings(result, scores) {
   const nums = (f) => result.visits.map(f).filter((x) => typeof x === 'number');
   const h = {
     t: result.translation,
+    visits: result.visits,
     max: (f) => Math.max(0, ...nums(f)),
     min: (f) => Math.min(...nums(f)),
     // Slowest-to-clear overlay that fired on this trigger.

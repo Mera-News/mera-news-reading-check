@@ -1,6 +1,6 @@
 # The reading check rubric
 
-Rubric version: 1
+Rubric version: 2
 
 This is how a news article page is judged. It is the single source for every score the tool
 reports. `src/score.mjs` implements exactly what is written here, and a result carries the rubric
@@ -41,7 +41,7 @@ Start at 100 and subtract, per overlay that is not a compliant consent notice:
 | It was there at load | 35 |
 | It appeared on scroll | 30 |
 | It appeared while the reader was idle | 25 |
-| It took more than one tap to clear | 15 more |
+| It took more than one tap to clear, or could not be cleared at all | 15 more |
 | It came back after being cleared | 15 more |
 
 Also subtract:
@@ -155,21 +155,22 @@ No criterion goes below 0.
 ## The overall score
 
 The weighted mean of the criteria that were rated, with the weights rescaled over those criteria.
-If fewer than 3 criteria were rated there is no overall score.
+There is an overall score whenever at least one criterion was rated.
 
 **Cap.** The overall score is capped at 40 when, on 2 or more of the site's visits, either a
-blocking overlay took more than one tap to clear or the reader met a wall with nothing readable.
+blocking overlay took more than one tap to clear or could not be cleared, or the reader met a wall with nothing readable.
 
 ## What is never scored
 
-- **A failure of the tool is not a low score.** When an overlay locks the page, or still covers
-  the article at the end, and the tool could not find a way to clear it, the visit's outcome is
-  `could_not_clear`, and Pop-ups and Paywall are not rated for that visit. Only a wall that was
-  actually detected is scored as a wall. A box that stays but leaves the article readable is
-  recorded as not cleared: when a decision model judged it, it keeps its points; when no model
-  judged it (none is in use, or the site reserves its rights), it costs nothing and Pop-ups is not
-  rated for that visit, with the reason `could_not_clear`. A wall the model is not sure of is not
-  rated either.
+- **A page that opened is scored as it opened.** When an overlay locks the page, or still covers
+  the article at the end, and no way to clear it was found, the visit's outcome is
+  `could_not_clear`. That is what a reader meets, so it is scored under Pop-ups whoever or whatever
+  judged the box (a decision model at any confidence, the built-in rules, or no model at all): the
+  row for when it appeared plus the 15 points for a box that could not be cleared. It counts toward
+  the overall cap like a box that took more than one tap. A box that stays while the article is
+  still read to its end is charged by its trigger row alone. Paywall is not rated for a
+  `could_not_clear` visit, because nothing was read and no wall was identified. Only a wall that was
+  actually detected is scored as a wall. A wall the model is not sure of is not rated.
 - **Speed.** Load time, layout shift and tap response are measured in a slowed-down test browser
   that may sit behind a proxy. They are reported as diagnostics and never scored.
 - **Not rated.** A site with no result has a reason and no score:
@@ -177,7 +178,11 @@ blocking overlay took more than one tap to clear or the reader met a wall with n
   - `no_articles`: no article links could be found.
   - `not_an_article`: the page given is a home or section page.
   - `excluded`: the site is on the exclusion list the tool was given.
-  - `error`: the tool failed.
+  - `error`: the tool failed, or the site was down.
+
+  A site that was reached and had article pages always has a score. Within it, a criterion is not
+  rated for a visit only for its own reason: `ads_not_served`, a translate pass that could not be
+  run, or `could_not_clear` for Paywall.
 
 ## Confidence
 

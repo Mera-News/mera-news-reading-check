@@ -91,13 +91,20 @@ test('a compliant consent notice costs nothing', () => {
   assert.equal(score(site([visit({ blockers: [b] })])).scores.criteria.popups.score, 100);
 });
 
-test('could_not_clear and ads_not_served are not rated and do not lower the overall', () => {
-  const stuck = visit({ outcome: 'could_not_clear', taps_to_read: null, blockers: [blocker({ cleared: false, taps_to_clear: null })] });
-  const { scores } = score(site([stuck]));
-  assert.equal(scores.criteria.popups.not_rated, 'could_not_clear');
-  assert.equal(scores.criteria.paywall.not_rated, 'could_not_clear');
-  assert.equal(scores.criteria.popups.score, null);
-  assert.equal(scores.overall, 100);
+test('a box that could not be closed is scored whoever judged it, and paywall is not rated', () => {
+  for (const judge of [{}, { kind_by: 'decision', kind_confidence: 0.2 }, { kind_by: 'rule', kind_confidence: 0 }]) {
+    const stuck = visit({ outcome: 'could_not_clear', taps_to_read: null, blockers: [blocker({ cleared: false, taps_to_clear: null, ...judge })] });
+    const { scores } = score(site([stuck, stuck]));
+    assert.deepEqual(scores.criteria.popups, { score: 50, deductions: ['overlay_at_load', 'overlay_many_taps'] });
+    assert.equal(scores.criteria.paywall.not_rated, 'could_not_clear');
+    assert.equal(scores.capped, true);
+    assert.ok(scores.overall <= 40);
+  }
+  const lone = visit({ outcome: 'could_not_clear', taps_to_read: null, blockers: [] });
+  assert.equal(score(site([lone])).scores.criteria.popups.not_rated, 'could_not_clear');
+});
+
+test('ads_not_served is not rated and does not lower the overall', () => {
   const quiet = visit({ ads: { ...visit().ads, served: false, density: 0.9 } });
   const r = score(site([quiet])).scores;
   assert.equal(r.criteria.ads.not_rated, 'ads_not_served');
@@ -122,10 +129,10 @@ test('weights rescale when a criterion is not rated', () => {
   assert.equal(scores.overall, Math.round((100 * 25 + 100 * 20 + 50 * 20 + 100 * 20) / 85));
 });
 
-test('fewer than 3 rated criteria gives no overall', () => {
+test('one rated criterion is enough for an overall', () => {
   const v = visit({ ads: { ...visit().ads, served: false }, structure: null, paywall: null });
   const { scores } = score(site([v], null));
-  assert.equal(scores.overall, null);
+  assert.equal(scores.overall, 100);
   assert.equal(scores.capped, false);
 });
 

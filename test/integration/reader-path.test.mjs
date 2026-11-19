@@ -75,6 +75,10 @@ const routes = {
     body: '<p>The council met on Monday evening.</p><div><h2>Subscribe to keep reading</h2><a href="/subscribe">Subscribe</a></div>',
   }),
 
+  'https://lock.test/story?a': articlePage({ head: '<style>html{overflow:hidden}</style>', after: overlay('<p>Get our morning newsletter</p>') }),
+  'https://lock.test/story?b': articlePage({ head: '<style>html{overflow:hidden}</style>', after: overlay('<p>Get our morning newsletter</p>') }),
+  'https://lock.test/story?c': articlePage({ head: '<style>html{overflow:hidden}</style>', after: overlay('<p>Get our morning newsletter</p>') }),
+
   'https://stuck.test/story': articlePage({ after: overlay('<p>Turn off your ad blocker to read this site.</p>') }),
 
   'https://framed.test/story': articlePage({
@@ -252,8 +256,8 @@ before(async () => {
 after(() => web?.browser.close());
 
 // Checks one synthetic site and scores it, as the command line does.
-async function check(host, { path = '/story', translatePass = false, decider = fakeDecider() } = {}) {
-  const site = { id: host, urls: [`https://${host}${path}`] };
+async function check(host, { path = '/story', paths = [path], translatePass = false, decider = fakeDecider() } = {}) {
+  const site = { id: host, urls: paths.map((p) => `https://${host}${p}`) };
   const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, translatePass, fetchText: web.fetchText } });
   const { scores, lead } = score(result);
   Object.assign(result, { scores, lead, findings: scores ? findings(result, scores) : [] });
@@ -377,18 +381,30 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.deepEqual(criteria.paywall, { score: 0, deductions: ['paywall_hard'] });
   });
 
-  it('does not rate pop-ups or paywall when an overlay cannot be closed', async () => {
+  it('scores a box that cannot be closed when a model judged its kind, and leaves the paywall unrated', async () => {
     const { result, visit, criteria } = await check('stuck.test');
     assert.equal(result.status, 'rated');
     assert.equal(visit.outcome, 'could_not_clear');
     assert.equal(visit.blockers[0].cleared, false);
     assert.equal(visit.blockers[0].taps_to_clear, null);
     assert.equal(visit.taps_to_read, null);
-    assert.equal(criteria.popups.score, null);
-    assert.equal(criteria.popups.not_rated, 'could_not_clear');
+    assert.deepEqual(criteria.popups, { score: 50, deductions: ['overlay_at_load', 'overlay_many_taps'] });
     assert.equal(criteria.paywall.score, null);
     assert.equal(criteria.paywall.not_rated, 'could_not_clear');
-    assert.equal(result.scores.capped, false);
+    assert.deepEqual(result.findings.find((f) => f.key === 'overlay_many_taps').values, { cleared: 'no' });
+  });
+
+  it('scores a page-locking box with no control as 50 per visit and caps the overall, judged or not', async () => {
+    const paths = ['/story?a', '/story?b', '/story?c'];
+    const sure = (kind, p) => (choice) => ({ kind: choice(kind, p), has_reject: { type: 'noul', yes: 0.05, confidence: 0.9 }, button: choice('none'), proceed: choice('none') });
+    for (const decider of [answering({ box: sure('newsletter', 0.9) }), answering({ box: sure('newsletter', 0.3) }), noModel()]) {
+      const { result, criteria } = await check('lock.test', { paths, decider });
+      assert.deepEqual(result.visits.map((v) => v.outcome), ['could_not_clear', 'could_not_clear', 'could_not_clear']);
+      assert.deepEqual(criteria.popups, { score: 50, deductions: ['overlay_at_load', 'overlay_many_taps'] });
+      assert.equal(criteria.paywall.not_rated, 'could_not_clear');
+      assert.equal(result.scores.capped, true);
+      assert.ok(result.scores.overall <= 40);
+    }
   });
 
   it('accepts a consent notice that offers no way to refuse, and scores it as an ordinary overlay', async () => {
@@ -409,7 +425,7 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     const { visit, criteria } = await check('sales.test');
     assert.equal(visit.outcome, 'could_not_clear');
     assert.deepEqual(visit.taps, []);
-    assert.equal(criteria.popups.not_rated, 'could_not_clear');
+    assert.deepEqual(criteria.popups, { score: 50, deductions: ['overlay_at_load', 'overlay_many_taps'] });
   });
 
   it('goes through a consent page that stands where the article should be', async () => {
@@ -610,13 +626,12 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.ok(!web.requests.includes('https://payorok.test/subscribe'));
   });
 
-  it('does not charge a box that no model judged and that stayed', async () => {
+  it('charges a box that no model judged and that stayed as an ordinary overlay', async () => {
     const { visit, criteria } = await check('banner.test', { decider: noModel() });
     assert.equal(visit.outcome, 'read');
     assert.equal(visit.blockers[0].kind_by, 'rule');
     assert.equal(visit.blockers[0].cleared, false);
-    assert.equal(criteria.popups.score, null);
-    assert.equal(criteria.popups.not_rated, 'could_not_clear');
+    assert.deepEqual(criteria.popups, { score: 65, deductions: ['overlay_at_load'] });
   });
 
   it('records no refusal when the way on is taken, and marks a model that said yes as unsure', async () => {
