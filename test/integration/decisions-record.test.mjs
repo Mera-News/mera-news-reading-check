@@ -1,0 +1,80 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkSite } from '../../src/walk.mjs';
+import { fileId } from '../../src/ids.mjs';
+import { articlePage, openFakeWeb, SECRET } from './site.mjs';
+
+// With a record folder set, every request put to a model is kept there with its pictures.
+
+const agent = { token: 'mera-news-reading-check', suffix: 'compatible; mera-news-reading-check/test' };
+const box = `<div id="box" style="position:fixed;inset:0;background:#fff;z-index:9;padding:24px"><p>Get our morning letter.</p><button>Sign me up</button><button onclick="window.box.remove()">Not now</button></div>`;
+
+const routes = {
+  'https://box.test/story': articlePage({ after: box }),
+  // The same page, with its rights reserved.
+  'https://reserved.test/story': articlePage({ head: '<meta name="tdm-reservation" content="1">', after: box }),
+};
+
+const choice = (c, p = 0.9) => ({ type: 'choice', choice: c, probabilities: { [c]: p }, confidence: p });
+const decider = {
+  backend: 'local', model: 'fake', fallback: async () => null,
+  decide: async ({ state, questions }) => {
+    if (!questions.kind) return null;
+    const out = Object.keys(state.buttons).find((k) => state.buttons[k] === 'Not now');
+    return { kind: choice('newsletter'), has_reject: { type: 'noul', yes: 0.9, confidence: 0.8 }, button: choice(out), proceed: choice('none') };
+  },
+};
+
+let web;
+let outDir;
+let recordDir;
+before(async () => {
+  web = await openFakeWeb(routes);
+  outDir = await mkdtemp(join(tmpdir(), 'rc-record-out-'));
+  recordDir = join(await mkdtemp(join(tmpdir(), 'rc-record-')), 'asked');
+});
+after(() => web?.browser.close());
+
+const check = (host, options = {}) => checkSite({
+  browser: web.browser, site: { id: host, urls: [`https://${host}/story`] }, agent, decider,
+  options: { outDir, translatePass: false, fetchText: web.fetchText, recordDir, ...options },
+});
+const recorded = async (host) => (existsSync(recordDir) ? (await readdir(recordDir)).filter((f) => f.startsWith(fileId(host))) : []);
+
+describe('a record of what the model was asked', () => {
+  it('writes one file per request, with the questions, the state, the answers and the pictures', async () => {
+    const result = await check('box.test');
+    assert.equal(result.visits[0].outcome, 'read');
+    const files = await recorded('box.test');
+    const asked = await Promise.all(files.filter((f) => f.endsWith('.json')).map(async (f) => JSON.parse(await readFile(join(recordDir, f), 'utf8'))));
+    assert.deepEqual(asked.map((a) => a.step), ['blocked_1', 'end']);
+    const [first, last] = asked;
+    assert.deepEqual([first.site, first.visit, first.by], ['box.test', 1, 'decision']);
+    assert.deepEqual(Object.keys(first.questions), ['kind', 'has_reject', 'button', 'proceed']);
+    assert.equal(typeof first.questions.button.instructions, 'string');
+    assert.deepEqual(first.questions.button.criteria, { b0: 'Sign me up', b1: 'Not now', none: 'No control does that.' });
+    assert.match(first.state.text, /^Get our morning letter\./);
+    assert.deepEqual(first.answers.kind, choice('newsletter'));
+    assert.deepEqual(first.answers.button.choice, 'b1');
+    // The picture the model was sent lies beside the request, under the name the request gives.
+    assert.equal(first.images.length, 1);
+    assert.ok(files.includes(first.images[0]));
+    assert.ok((await readFile(join(recordDir, first.images[0]))).length > 1000);
+    // A request no model answered is kept too, so it can be put to another model.
+    assert.deepEqual([last.by, last.answers, Object.keys(last.questions)], ['rule', null, ['level', 'end_unclear']]);
+    // No article text reaches the record: the questions are about boxes and what follows the text.
+    assert.ok(!JSON.stringify(asked).includes(SECRET));
+  });
+
+  it('records nothing for a page that reserves its rights, and nothing without a folder', async () => {
+    const result = await check('reserved.test');
+    assert.equal(result.rights_reserved, true);
+    assert.deepEqual(await recorded('reserved.test'), []);
+    await check('box.test', { recordDir: null, outDir: await mkdtemp(join(tmpdir(), 'rc-record-off-')) });
+    assert.equal((await recorded('box.test')).filter((f) => f.endsWith('.json')).length, 2);
+  });
+});

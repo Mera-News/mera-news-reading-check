@@ -235,6 +235,7 @@ export async function main(argv, deps, { log = console.log, env = process.env } 
       proxyFallback: v['proxy-fallback'] ?? env.READING_CHECK_PROXY_FALLBACK ?? null,
       proxyCountries: (v['proxy-countries'] ?? env.READING_CHECK_PROXY_COUNTRIES ?? '').split(',').map((s) => s.trim()).filter(Boolean),
       translatePass: !v['no-translate-pass'],
+      recordDir: env.DECISIONS_RECORD || null,
     };
     const concurrency = posInt(v.concurrency, '--concurrency');
 

@@ -65,7 +65,8 @@ test('one site from an article URL writes json, both reports and prints the numb
 test('arguments: --feed, proxy flags with environment fallback, bad usage', async () => {
   const out = await tmp();
   const { deps, calls } = fakes();
-  await run(['--out', out, '--feed', 'https://f.example.org/rss', '--no-translate-pass'], deps, { READING_CHECK_PROXY: 'http://p', READING_CHECK_PROXY_COUNTRIES: 'in, br' });
+  await run(['--out', out, '--feed', 'https://f.example.org/rss', '--no-translate-pass'], deps, { READING_CHECK_PROXY: 'http://p', READING_CHECK_PROXY_COUNTRIES: 'in, br', DECISIONS_RECORD: '/tmp/asked' });
+  assert.equal(calls.options.recordDir, '/tmp/asked');
   assert.deepEqual(calls.sites, ['f.example.org']);
   assert.equal(calls.options.translatePass, false);
   assert.equal(calls.options.proxy, 'http://p');

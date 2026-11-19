@@ -260,7 +260,12 @@ export function readEnd(answers)
 export async function checkSite({ browser, site, agent, decider, options })
 // -> SiteResult with lead, scores and findings left null/empty; the caller fills them.
 // options: { outDir, proxy, proxyFallback, proxyCountries, translatePass = true, max = 3,
-//            fetchText }
+//            fetchText, recordDir }
+// recordDir (DECISIONS_RECORD): when set, every request put to a model is written there as
+// <site>-<visit>-<n>-<step>.json: { site, visit, step, questions, state, answers, by, images },
+// with the pictures it was sent copied beside it under the names in `images`. `by` is
+// 'decision', 'llm' or, when no model answered, 'rule'. Nothing is written for a page that
+// reserves its rights.
 // fetchText defaults to the session's own HTTP client.
 // Throws ProxyUnavailable when the proxy itself fails (HTTP 407 or a tunnel error).
 export class ProxyUnavailable extends Error {}

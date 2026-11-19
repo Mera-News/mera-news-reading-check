@@ -71,6 +71,10 @@ export DECISIONS_URL=http://127.0.0.1:8090/v1/systemone
 
 Set `DECISIONS_IMAGES=1` if the model reads images. An optional chat model for the hardest cases is set with `FALLBACK_LLM_URL`, `FALLBACK_LLM_MODEL` and `FALLBACK_LLM_API_KEY`. A page that reserves text and data mining rights is never sent to any model.
 
+### Keeping what the model was asked
+
+Set `DECISIONS_RECORD=<folder>` to keep every request the tool puts to a model. Each request is one JSON file in that folder, named `<site>-<visit>-<n>-<step>.json`, holding the site id, the visit number, the step, the questions in full, the state, the answers that came back, which backend answered (`decision`, `llm`, or `rule` when none did) and the names of the screenshots, which are copied beside it. The same requests can then be put to another model. It is off unless set, and nothing is kept for a page that reserves its rights.
+
 ## Using a proxy
 
 ```

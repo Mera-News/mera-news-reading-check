@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { findArticles, looksLikeArticle, rightsReserved } from './articles.mjs';
 import { openSession, proxyFor } from './browser.mjs';
@@ -57,14 +57,35 @@ const blank = (url) => ({
   ads: null, paywall: null, structure: null, speed: null, shots: [], low_confidence: [],
 });
 
-// The decision model, then the fallback LLM. A page that reserves rights is sent to neither.
-async function ask(s, request) {
+// Keeps one request and what came back in the record folder, with the pictures it was sent
+// copied beside it, so the same request can be put to another model later.
+async function record(s, request, reply, at) {
+  const base = `${fileId(s.site.id)}-${at.visit}-${String(++s.asked).padStart(2, '0')}-${at.step}`;
+  await mkdir(s.recordDir, { recursive: true });
+  const images = [];
+  for (const file of request.images ?? []) {
+    const name = `${base}-${path.basename(file)}`;
+    await copyFile(file, path.join(s.recordDir, name));
+    images.push(name);
+  }
+  const kept = { site: s.site.id, visit: at.visit, step: at.step, questions: request.questions, state: request.state, answers: reply.answers, by: reply.by, images };
+  await writeFile(path.join(s.recordDir, `${base}.json`), JSON.stringify(kept, null, 2));
+}
+
+// The decision model, then the fallback LLM. A page that reserves rights is sent to neither, and
+// nothing of it is recorded. `at`: the visit's number and the step the question belongs to.
+async function ask(s, request, at) {
   if (s.reserved) return { answers: null, by: 'rule' };
   let answers = s.decider.backend === 'none' ? null : await s.decider.decide(request);
-  if (answers) return { answers, by: 'decision' };
-  answers = await s.decider.fallback(request);
-  if (answers) s.usedLlm = true;
-  return { answers, by: answers ? 'llm' : 'rule' };
+  let by = 'decision';
+  if (!answers) {
+    answers = await s.decider.fallback(request);
+    if (answers) s.usedLlm = true;
+    by = answers ? 'llm' : 'rule';
+  }
+  const reply = { answers, by };
+  if (s.recordDir) await record(s, request, reply, at).catch((error) => console.error(`DECISIONS_RECORD: ${firstLine(error)}`));
+  return reply;
 }
 
 // On screen, and not underneath something else.
@@ -194,12 +215,12 @@ async function visit(s, v, index, moved = null) {
     return saved ? path.join(s.dir, file) : null;
   }
 
-  async function judge(found, image) {
+  async function judge(found, image, step) {
     let read = null;
     let by = 'rule';
     if (found.rule_kind == null || found.rule_button == null) {
       const request = { ...blockerRequest(found, { lang: article?.lang ?? null }), ...(image && { images: [image] }) };
-      const reply = await ask(s, request);
+      const reply = await ask(s, request, { visit: index, step });
       by = reply.by;
       if (reply.answers) read = readBlocker(reply.answers, found);
     }
@@ -383,7 +404,7 @@ async function visit(s, v, index, moved = null) {
       // The rule's control did not close it: the model is asked.
       const ruled = found.rule_button;
       if (times(ruled)) found = { ...found, rule_button: null, rule_has_reject: null };
-      let j = await judge(found, image);
+      let j = await judge(found, image, entry?.step ?? `blocked_${v.blockers.length + 1}`);
       // A box with no refusal of its own and a way on, put up by a refusal on a consent notice, is
       // that notice's next screen when it sells or the model cannot place it. One the model is
       // sure is of another kind is a box of its own.
@@ -565,7 +586,7 @@ async function visit(s, v, index, moved = null) {
     if (box) {
       // Under a box that was there at load none of the article was read.
       const read = box.trigger === 'load' ? 0 : pw.visible_chars;
-      const reply = await ask(s, endRequest({ wall_text: box.text, after_article: [], lang: article?.lang ?? null, visible_chars: read }));
+      const reply = await ask(s, endRequest({ wall_text: box.text, after_article: [], lang: article?.lang ?? null, visible_chars: read }), { visit: index, step: 'wall' });
       const end = readEnd(reply.answers);
       if (WALLS.includes(end.level) && !end.low.includes('level')) wall = { ...paywallFacts(pw, end.level, reply.by), visible_chars: read };
     }
@@ -774,7 +795,7 @@ async function visit(s, v, index, moved = null) {
   }
 
   const pw = await readPaywall(page, article);
-  const reply = await ask(s, endRequest({ wall_text: pw.wall_text, after_article: await afterArticle(page, article), lang: article.lang, visible_chars: pw.visible_chars }));
+  const reply = await ask(s, endRequest({ wall_text: pw.wall_text, after_article: await afterArticle(page, article), lang: article.lang, visible_chars: pw.visible_chars }), { visit: index, step: 'end' });
   const end = readEnd(reply.answers);
   // The reader reached the last paragraph. Only text that is covered or clipped can be a wall.
   // Text that is covered, or a block that follows the text, is put to the model.
@@ -842,7 +863,7 @@ async function visit(s, v, index, moved = null) {
 
 async function attempt(s, proxy, options) {
   const { browser, site, agent } = s;
-  Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS });
+  Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS, recordDir: options.recordDir ?? null });
   const visits = [];
   s.result.visits = visits;
   await rm(s.dir, { recursive: true, force: true });
@@ -948,7 +969,7 @@ export async function checkSite({ browser, site, agent, decider, options }) {
   };
   const s = {
     browser, site, agent, decider, result, dir: path.join(options.outDir, fileId(site.id)),
-    session: null, ads: null, proxy: null, reserved: false, translation: null, usedLlm: false, stopped: false,
+    session: null, ads: null, proxy: null, reserved: false, translation: null, usedLlm: false, stopped: false, asked: 0,
     // Boxes met as the next screen of a consent notice, by the start of their text.
     layers: new Set(),
   };
