@@ -103,7 +103,7 @@ test('findArticles: a refused feed is blocked, an empty or missing feed has no a
   assert.deepEqual(await findArticles({ site, agent, fetchText: fake({ '/robots.txt': 503 }).fetchText }), { status: 'blocked', reason: 'http_503' });
   const empty = '<rss version="2.0"><channel><title>T</title></channel></rss>';
   assert.deepEqual(await findArticles({ site, agent, fetchText: fake({ '/feed': empty }).fetchText }), { status: 'no_articles', reason: 'empty_feed' });
-  assert.deepEqual(await findArticles({ site, agent, fetchText: fake({ '/feed': '<html>not a feed</html>' }).fetchText }), { status: 'no_articles', reason: 'empty_feed' });
+  assert.deepEqual(await findArticles({ site, agent, fetchText: fake({ '/feed': '<html>not a feed</html>' }).fetchText }), { status: 'blocked', reason: 'feed_not_served' });
   assert.deepEqual(await findArticles({ site, agent, fetchText: fake({}).fetchText }), { status: 'no_articles', reason: 'feed_http_404' });
   assert.deepEqual(await findArticles({ site: { id: 'a' }, agent, fetchText: fake({}).fetchText }), { status: 'no_articles', reason: 'no_feed_or_urls' });
 });

@@ -143,7 +143,7 @@ Many readers read news in a language that is not their own. Start at 100 and sub
 | Text cannot be selected | 20 |
 | Google Translate could not translate the article | 40 |
 
-A non-English page is tested into English. An English page is tested into Hindi and Spanish. If
+A non-English page is tested into English. An English page is tested into Hindi. If
 the translate pass could not be run at all, nothing is subtracted for it and the report says the
 pass was not run.
 
@@ -174,11 +174,12 @@ blocking overlay took more than one tap to clear or could not be cleared, or the
 - **Speed.** Load time, layout shift and tap response are measured in a slowed-down test browser
   that may sit behind a proxy. They are reported as diagnostics and never scored.
 - **Not rated.** A site with no result has a reason and no score:
-  - `blocked`: the site refused the visit (a 403, a bot challenge, or robots.txt).
+  - `blocked`: the site refused the visit (a 403, a bot challenge, or robots.txt), served
+    something else in place of its feed, or was down.
   - `no_articles`: no article links could be found.
   - `not_an_article`: the page given is a home or section page.
   - `excluded`: the site is on the exclusion list the tool was given.
-  - `error`: the tool failed, or the site was down.
+  - `error`: the tool failed.
 
   A site that was reached and had article pages always has a score. Within it, a criterion is not
   rated for a visit only for its own reason: `ads_not_served`, a translate pass that could not be

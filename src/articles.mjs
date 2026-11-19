@@ -117,6 +117,8 @@ export async function findArticles({ site, agent, fetchText, max = 3 }) {
     if (!ok(feed.status)) return { status: 'no_articles', reason: `feed_http_${feed.status}` };
     headers = feed.headers;
     links = feedLinks(feed.text, site.feed_url);
+    // A 200 that is not a feed at all is the site answering this visitor with something else.
+    if (!links.length && !/<(rss|feed|rdf:RDF)[\s>]/i.test(feed.text)) return { status: 'blocked', reason: 'feed_not_served' };
     if (!links.length) return { status: 'no_articles', reason: 'empty_feed' };
   }
 
