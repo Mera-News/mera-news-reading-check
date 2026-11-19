@@ -337,6 +337,13 @@ For each article, in order. A screenshot is taken at every step named in bracket
    were tries at a refusal that was not one; they stay in `taps` and in taps to read), the 3-tap
    limit does not stop it, and `blocker_N.has_reject` is added to `low_confidence` unless the
    model had said there was no refusal.
+   Taps are remembered for the whole visit, by box and control: once any tap has left a notice
+   standing or brought the reader back to it, no other refusal is tried on it. A box that the
+   tool's own tap put up and that led back to an earlier box is taken out of `blockers`: a reader
+   who takes the way on never meets it. A box with a sure way on and no refusal of its own that a
+   refusal on a consent notice put up is that notice's next screen, whatever it sells, and is one
+   wherever the session meets it again. A box of another kind that such a refusal put up and that
+   has no way out gets the page opened again, once, like the row of ads.
    A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
    the page or still covers the article at the end, unless a wall was detected, in which case it
    is `wall`. A wall is detected by the page's markup and measured text, or, when a box left

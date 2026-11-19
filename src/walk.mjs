@@ -167,6 +167,10 @@ async function visit(s, v, index, moved = null) {
   const left_up = [];
   // Boxes recorded with no words and no control: nothing shows what they are.
   const bare = new Set();
+  // Taps made on this visit, by box and control: one that left its box standing, or brought it
+  // back, is not the way out of it.
+  const tried = [];
+  const CONSENT = ['consent', 'age_gate'];
 
   // A step shot again replaces its picture and keeps its one entry.
   async function shot(step, label, extra = {}) {
@@ -188,9 +192,11 @@ async function visit(s, v, index, moved = null) {
     }
     // No answers reads as: other, confidence 0, no button, everything low.
     read ??= readBlocker(null, found);
-    const settled = { kind: found.rule_kind != null, button: found.rule_button != null, has_reject: found.rule_has_reject != null, proceed: found.rule_proceed != null };
+    // A box once met as the next screen of a consent notice is one wherever it is met again.
+    const layer = s.layers.has(found.text.slice(0, 80)) ? 'consent' : null;
+    const settled = { kind: (found.rule_kind ?? layer) != null, button: found.rule_button != null, has_reject: found.rule_has_reject != null, proceed: found.rule_proceed != null };
     return {
-      kind: found.rule_kind ?? read.kind,
+      kind: found.rule_kind ?? layer ?? read.kind,
       kind_by: settled.kind ? 'rule' : by,
       kind_confidence: settled.kind ? 1 : read.kind_confidence,
       has_reject: found.rule_has_reject ?? read.has_reject,
@@ -235,8 +241,26 @@ async function visit(s, v, index, moved = null) {
     let taps = 0;
     let image = null;
     let left = false;
-    // Taps made here, by box and control: one that left its box standing is not the way out of it.
-    const tried = [];
+    // The boxes recorded or met again in this run, in the order they came up.
+    const run = [];
+    // Whether the box was marked as one that came back before this run met it.
+    let returnedBefore = false;
+    // Boxes after `from` in this run came up by the tool's own taps and are gone again, or led
+    // back to it: a reader who takes the way on never meets them. They are not the page's.
+    const drop = (from) => {
+      for (const b of run.splice(run.indexOf(from) + 1)) {
+        const at = v.blockers.indexOf(b);
+        v.blockers.splice(at, 1);
+        v.low_confidence = v.low_confidence.filter((k) => !k.startsWith(`blocker_${at + 1}.`));
+        bare.delete(b);
+      }
+      entry = from;
+      n = v.blockers.indexOf(from) + 1;
+      Object.assign(entry, { cleared: false, taps_to_clear: null });
+      taps = 1;
+    };
+    // The page was opened again just now, to be rid of a box a refusal put up.
+    let orphan = false;
     // The last thing done was a tap.
     let fresh = false;
     // The last tap was a refusal, and the page has been opened again after one that led nowhere.
@@ -248,7 +272,11 @@ async function visit(s, v, index, moved = null) {
       if (cleared) entry.taps_to_clear ??= taps;
       entry.compliant_consent = ['consent', 'age_gate'].includes(entry.kind) && entry.has_reject === true && !left;
     };
-    while (found) {
+    for (;; found = await findBlocker(page, article)) {
+      // Nothing is up after the page was opened again: what the refusal put up went with it.
+      if (!found && orphan) drop(run.at(-2));
+      orphan = false;
+      if (!found) break;
       const text = found.text.slice(0, 500);
       // Two boxes with no text are not known to be one box.
       const same = (b) => text !== '' && b.text.slice(0, 80) === text.slice(0, 80);
@@ -259,17 +287,32 @@ async function visit(s, v, index, moved = null) {
       const back = entry ? null : v.blockers.find((b) => b.cleared && same(b));
       if (back) {
         entry = back;
+        returnedBefore = entry.returned;
         entry.returned = true;
         n = v.blockers.indexOf(back) + 1;
+        run.push(entry);
       }
+      // The taps on what came after an earlier box of this run have led back to that box.
+      const again = entry && !same(entry) ? run.find((b) => b !== entry && same(b)) : null;
+      if (again) drop(again);
       if (!entry) image = await shot(`blocked_${v.blockers.length + 1}`, 'Something covers the article');
       // A control is known by its label, and one with none by its place.
-      const mark = (i) => `${entry?.step}|${found.buttons[i].label || `${Math.round(found.buttons[i].box.left)},${Math.round(found.buttons[i].box.top)}`}`;
+      const boxKey = () => (text ? text.slice(0, 80) : entry?.step);
+      const mark = (i) => `${boxKey()}|${found.buttons[i].label || `${Math.round(found.buttons[i].box.left)},${Math.round(found.buttons[i].box.top)}`}`;
       const times = (i) => (i == null ? 0 : tried.filter((t) => t === mark(i)).length);
+      // A tap has already left this box standing, or brought the reader back to it.
+      const failed = tried.some((t) => t.startsWith(`${boxKey()}|`));
       // The rule's control did not close it: the model is asked.
       const ruled = found.rule_button;
       if (times(ruled)) found = { ...found, rule_button: null, rule_has_reject: null };
-      const j = await judge(found, image);
+      let j = await judge(found, image);
+      // A box with no refusal of its own and a way on, put up by a refusal on a consent notice, is
+      // that notice's next screen, whatever else it offers.
+      if (entry && !back && taps > 0 && refusing && CONSENT.includes(entry.kind) && j.kind !== entry.kind
+        && j.button == null && j.proceed != null && !j.low.includes('proceed') && text) {
+        s.layers.add(text.slice(0, 80));
+        j = { ...j, kind: entry.kind, kind_by: 'rule', kind_confidence: 1, low: j.low.filter((k) => k !== 'kind') };
+      }
       // A refusal that put an ad with no way out in the notice's place did not refuse. The reader
       // opens the page again, where that refusal counts as none. Once, and only when a second look
       // finds the ad still without a way out.
@@ -285,7 +328,6 @@ async function visit(s, v, index, moved = null) {
           image = await shot(`cleared_${n}`, 'After the tap');
           article = (await locate()) ?? article;
         }
-        found = await findBlocker(page, article);
         continue;
       }
       // After a tap, a box of another kind is a new blocker; the same kind is the next layer of this one.
@@ -303,6 +345,7 @@ async function visit(s, v, index, moved = null) {
           taps_to_clear: null, cleared: false, returned: false,
         };
         v.blockers.push(entry);
+        run.push(entry);
         if (!text && !found.buttons.length) bare.add(entry);
         for (const k of j.low) if (k !== 'button' && k !== 'proceed') low(`blocker_${n}.${k}`);
       }
@@ -310,10 +353,12 @@ async function visit(s, v, index, moved = null) {
       // notice is recorded as having no refusal. Never for a box that sells or signs up.
       // Only on a confident reading of both the kind and the control, and never a link to another
       // address, unless this is a consent page standing where the article should be.
-      // A refusal that was tapped and did not refuse counts as none.
-      const refuse = times(j.button) ? null : j.button;
+      // A refusal that was tapped and did not refuse counts as none, and so does any other on a
+      // notice where one has failed: the reader takes the way on.
+      const on = j.proceed != null && !times(j.proceed) && CONSENT.includes(j.kind) && !j.low.includes('kind') && !j.low.includes('proceed');
+      const refuse = times(j.button) || (failed && on) ? null : j.button;
       const way = j.proceed == null ? null : found.buttons[j.proceed].href;
-      const accept = refuse == null && j.proceed != null && !times(j.proceed) && ['consent', 'age_gate'].includes(j.kind)
+      const accept = refuse == null && j.proceed != null && !times(j.proceed) && CONSENT.includes(j.kind)
         && !j.low.includes('kind') && !j.low.includes('proceed')
         && (!way || (gate && new URL(way).host === new URL(v.url).host));
       // With no other way, the same control gets one more tap: the first can come too early.
@@ -323,7 +368,17 @@ async function visit(s, v, index, moved = null) {
       if (button == null && fresh) {
         fresh = false;
         await settle(1500);
-        found = await findBlocker(page, article);
+        continue;
+      }
+      // A box that a refusal on a consent notice put up, with no way out of it: the reader would
+      // not be here. They open the page again, once, where that refusal counts as none.
+      if (button == null && !reopened && run.length > 1 && run.at(-1) === entry && CONSENT.includes(run.at(-2).kind) && !CONSENT.includes(entry.kind)) {
+        reopened = true;
+        orphan = true;
+        await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => {});
+        await settle(4000);
+        article = (await locate()) ?? article;
         continue;
       }
       if (button == null || (!accept && taps >= TAPS_PER_BLOCKER) || readTaps() >= TAPS_PER_VISIT) {
@@ -337,6 +392,8 @@ async function visit(s, v, index, moved = null) {
         if (j.has_reject !== false) low(`blocker_${n}.has_reject`);
         entry.has_reject = false;
         taps = 0;
+        // A notice that was only away while a tap of the tool's own was at work never went.
+        if (failed) Object.assign(entry, { taps_to_clear: null, returned: returnedBefore });
       }
       if (j.low.includes(accept ? 'proceed' : 'button')) low(`blocker_${n}.button`);
       const from = place();
@@ -368,7 +425,6 @@ async function visit(s, v, index, moved = null) {
       }
       image = await shot(`cleared_${n}`, 'After the tap');
       article = (await locate()) ?? article;
-      found = await findBlocker(page, article);
     }
     close(true);
     return true;
@@ -761,6 +817,8 @@ export async function checkSite({ browser, site, agent, decider, options }) {
   const s = {
     browser, site, agent, decider, result, dir: path.join(options.outDir, fileId(site.id)),
     session: null, ads: null, proxy: null, reserved: false, translation: null, usedLlm: false, stopped: false,
+    // Boxes met as the next screen of a consent notice, by the start of their text.
+    layers: new Set(),
   };
   try {
     await within(SITE_MS, (async () => {

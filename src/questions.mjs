@@ -43,10 +43,10 @@ export function blockerRequest(blocker, { lang }) {
     state: { page_language: lang, covers_percent: Math.round(blocker.coverage * 100), text: blocker.text.slice(0, 500), buttons },
     questions: {
       kind: { type: 'choice', instructions: 'What kind of box is covering the page?', criteria: KINDS },
-      has_reject: { type: 'noul', instructions: 'Does this box offer, on this screen, a way to refuse or to continue without accepting?' },
+      has_reject: { type: 'noul', instructions: 'Does this box offer, on this screen, a way to refuse or to continue without accepting? A refusal that costs money or needs a subscription does not count.' },
       button: {
         type: 'choice',
-        instructions: 'Which control would a reader tap to get back to the article without accepting, subscribing, signing up or paying? Pick none if there is no such control.',
+        instructions: 'Which control would a reader tap to get back to the article without accepting, subscribing, signing up or paying? A control that refuses and pays, or that opens settings, more options or an offer, is not one. Pick none if there is no such control.',
         criteria: { ...criteria, none: 'No control does that.' },
       },
       proceed: {
