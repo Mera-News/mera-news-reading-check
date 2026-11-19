@@ -59,7 +59,9 @@ intrusive interstitials.
 **Consent notices.** A cookie or age notice that the law requires is not a pop-up, provided it
 offers a way to refuse on its first screen. Its tap still counts in taps to read. It is treated as
 an ordinary overlay when it has no way to refuse, when it is "pay or accept", when it carries a
-promotion, or when it sends the reader to another page.
+promotion, or when it sends the reader to another page. When the refusal a notice shows does not
+refuse (it leads to an offer, or back to the same notice), the tool accepts instead, and the
+notice's taps to clear are counted from the accept tap.
 
 ### 2. Ads (weight 20)
 

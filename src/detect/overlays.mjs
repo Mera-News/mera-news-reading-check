@@ -50,10 +50,12 @@ export async function findBlocker(page, article) {
 
   const buttons = [];
   const closers = [];
+  const corners = [];
   for (const part of parts) {
     part.first = buttons.length;
     for (const b of part.buttons) {
       if (b.close) closers.push(buttons.length);
+      if (b.corner) corners.push(buttons.length);
       buttons.push({
         index: buttons.length,
         label: b.label,
@@ -62,12 +64,16 @@ export async function findBlocker(page, article) {
         box: { top: b.box.top + part.y, bottom: b.box.bottom + part.y, left: b.box.left + part.x, right: b.box.right + part.x },
         frame: part.frame === top ? 'top' : 'iframe',
         href: b.href,
+        // Where a touch reaches it: the middle of the box, unless something lies over that.
+        at: b.at ? { x: b.at[0] + part.x, y: b.at[1] + part.y } : null,
       });
     }
   }
 
   const consent = (await Promise.all(parts.map(consentIn))).find(Boolean);
-  const rule_button = consent?.reject ?? (closers.length === 1 ? closers[0] : null);
+  // One control marked or named as a close. With none, one drawing in the corner of the box.
+  const closer = closers.length ? closers : corners;
+  const rule_button = consent?.reject ?? (closer.length === 1 ? closer[0] : null);
   return {
     coverage,
     // The share of the screen under the biggest single box.
@@ -77,17 +83,19 @@ export async function findBlocker(page, article) {
     top: main.top,
     text: parts.map((p) => p.text).filter(Boolean).join(' ').slice(0, 500),
     frame: !main.text && parts.length > 1 ? 'iframe' : 'top',
-    // A platform seen with no one-tap reject on this screen may be a different box: leave it to the model.
-    rule_kind: consent && consent.reject !== null ? 'consent' : null,
+    // A platform seen with none of its controls in this box may be a different box: leave it to the model.
+    rule_kind: consent && (consent.reject !== null || consent.accept !== null) ? 'consent' : null,
     rule_has_reject: rule_button === null ? null : true,
     buttons,
     rule_button,
+    // The platform's own accept control: the way on when no refusal is offered.
+    rule_proceed: consent?.accept ?? null,
   };
 }
 
 export async function tapButton(page, blocker, index) {
-  const { box } = blocker.buttons[index];
-  await page.touchscreen.tap((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+  const { box, at } = blocker.buttons[index];
+  await page.touchscreen.tap(at?.x ?? (box.left + box.right) / 2, at?.y ?? (box.top + box.bottom) / 2);
   const quiet = () => new Promise((resolve) => {
     let idle = setTimeout(resolve, 500);
     new MutationObserver(() => {
@@ -126,7 +134,8 @@ async function consentIn(part) {
     await frame.evaluate(engine);
     const found = await frame.evaluate(settle, SLOT);
     if (!found) return null;
-    return { cmp: found.cmp, reject: found.reject === null ? null : part.first + found.reject };
+    const at = (index) => (index === null ? null : part.first + index);
+    return { cmp: found.cmp, reject: at(found.reject), accept: at(found.accept) };
   } catch {
     return null;
   }
@@ -153,7 +162,7 @@ function listen({ slot, rules }) {
   window[Symbol.for(slot)] = { rules, done };
 }
 
-// In the page: the platform found, and its reject control when one tap on this screen does it.
+// In the page: the platform found, and its reject and accept controls when one tap on this screen does it.
 async function settle(slot) {
   const { rules, done } = window[Symbol.for(slot)];
   const cmp = await done;
@@ -178,14 +187,19 @@ async function settle(slot) {
       }
     }
   };
-  let reject = null;
-  try {
-    walk(rules.find((r) => r.name === cmp)?.optOut);
-    if (clicks.length === 1 && typeof clicks[0] === 'string') {
+  // The control in the overlay that a rule's steps tap, when they are one tap.
+  const one = (steps) => {
+    clicks.length = 0;
+    try {
+      walk(steps);
+      if (clicks.length !== 1 || typeof clicks[0] !== 'string') return null;
       const el = document.querySelector(clicks[0]);
       const at = (window[Symbol.for('reading-check.buttons')] ?? []).findIndex((b) => el && (b === el || b.contains(el) || el.contains(b)));
-      if (at >= 0) reject = at;
+      return at >= 0 ? at : null;
+    } catch {
+      return null;
     }
-  } catch {}
-  return { cmp, reject };
+  };
+  const rule = rules.find((r) => r.name === cmp);
+  return { cmp, reject: one(rule?.optOut), accept: one(rule?.optIn) };
 }

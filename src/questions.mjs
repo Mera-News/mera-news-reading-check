@@ -1,5 +1,8 @@
 export const CONFIDENCE_FLOOR = 0.4;
 export const MARGIN_FLOOR = 0.15;
+const NONE_CEILING = 0.15;
+const REFUSAL_SURE = 0.8;
+const GUESS_FLOOR = 0.25;
 
 // Option keys start with a letter: whole-number keys would change order.
 const KINDS = {
@@ -65,7 +68,10 @@ function isLow(a) {
 const lowKeys = (answers, keys) => keys.filter((k) => isLow(answers?.[k]));
 
 export function readBlocker(answers, blocker) {
-  const low = lowKeys(answers, ['kind', 'has_reject', 'button', 'proceed']);
+  // Doubt between two controls that both lead on is not doubt that there is a way on.
+  const on = answers?.proceed;
+  const way = on?.type === 'choice' && on.choice !== 'none' && (on.probabilities.none ?? 0) <= NONE_CEILING;
+  const low = lowKeys(answers, ['kind', 'has_reject', 'button', 'proceed']).filter((k) => !(k === 'proceed' && way));
   const kind = answers?.kind;
   const yes = answers?.has_reject?.yes;
   const picked = (key) => {
@@ -73,11 +79,15 @@ export function readBlocker(answers, blocker) {
     const index = /^b\d+$/.test(pick ?? '') ? Number(pick.slice(1)) : null;
     return blocker.buttons.some((b) => b.index === index) ? index : null;
   };
+  // A model sure that a refusal is offered, and torn between naming a control and naming none,
+  // gives its best guess at the control: a wrong guess costs one tap, a missed refusal is charged to the page.
+  const [guess, p] = Object.entries(answers?.button?.probabilities ?? {}).filter(([k]) => k !== 'none').sort((a, b) => b[1] - a[1])[0] ?? [];
+  const guessed = yes >= REFUSAL_SURE && p >= GUESS_FLOOR && blocker.buttons.some((b) => `b${b.index}` === guess) ? Number(guess.slice(1)) : null;
   return {
     kind: kind?.choice ?? 'other',
     kind_confidence: kind?.confidence ?? 0,
     has_reject: yes > 0.6 ? true : yes < 0.4 ? false : null,
-    button: picked('button'),
+    button: picked('button') ?? guessed,
     proceed: picked('proceed'),
     low,
   };

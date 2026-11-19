@@ -52,3 +52,27 @@ test('endRequest and readEnd', () => {
   assert.deepEqual(unsure.low, ['level', 'end_unclear']);
   assert.deepEqual(readEnd(null), { level: null, end_unclear: null, low: ['level', 'end_unclear'] });
 });
+
+test('readBlocker, doubt between two controls that both lead on is still a way on', () => {
+  const read = (probabilities) => readBlocker({
+    kind: choice('consent', { consent: 0.99 }),
+    proceed: { type: 'choice', choice: 'b1', probabilities, confidence: 0.19 },
+  }, blocker);
+  assert.ok(!read({ b1: 0.46, b2: 0.43, none: 0.11 }).low.includes('proceed'));
+  assert.equal(read({ b1: 0.46, b2: 0.43, none: 0.11 }).proceed, 1);
+  // Doubt that any control leads on stays doubt.
+  assert.ok(read({ b1: 0.46, b2: 0.2, none: 0.34 }).low.includes('proceed'));
+});
+
+test('readBlocker, a model sure that a refusal is offered and torn on naming it gives its best guess', () => {
+  const read = (yes, probabilities) => readBlocker({
+    kind: choice('consent', { consent: 0.99 }),
+    has_reject: { type: 'noul', yes, confidence: 0.9 },
+    button: { type: 'choice', choice: 'none', probabilities, confidence: 0.48 },
+  }, blocker);
+  const torn = read(0.95, { none: 0.53, b2: 0.44, b1: 0.03 });
+  assert.equal(torn.button, 2);
+  assert.ok(torn.low.includes('button'));
+  assert.equal(read(0.5, { none: 0.53, b2: 0.44, b1: 0.03 }).button, null);
+  assert.equal(read(0.95, { none: 0.9, b2: 0.1 }).button, null);
+});

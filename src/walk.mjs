@@ -155,15 +155,16 @@ async function visit(s, v, index, moved = null) {
     }
     // No answers reads as: other, confidence 0, no button, everything low.
     read ??= readBlocker(null, found);
-    const settled = { kind: found.rule_kind != null, button: found.rule_button != null, has_reject: found.rule_has_reject != null };
+    const settled = { kind: found.rule_kind != null, button: found.rule_button != null, has_reject: found.rule_has_reject != null, proceed: found.rule_proceed != null };
     return {
       kind: found.rule_kind ?? read.kind,
       kind_by: settled.kind ? 'rule' : by,
       kind_confidence: settled.kind ? 1 : read.kind_confidence,
       has_reject: found.rule_has_reject ?? read.has_reject,
       button: found.rule_button ?? read.button,
-      proceed: read.proceed,
+      proceed: found.rule_proceed ?? read.proceed,
       chosen_by: settled.button ? 'rule' : by,
+      proceed_by: settled.proceed ? 'rule' : by,
       low: read.low.filter((k) => !settled[k]),
     };
   }
@@ -200,6 +201,10 @@ async function visit(s, v, index, moved = null) {
     let taps = 0;
     let image = null;
     let left = false;
+    // Taps made here, by box and control: one that left its box standing is not the way out of it.
+    const tried = [];
+    // The last thing done was a tap.
+    let fresh = false;
     const close = (cleared) => {
       if (!entry) return;
       entry.cleared = cleared;
@@ -221,6 +226,12 @@ async function visit(s, v, index, moved = null) {
         n = v.blockers.indexOf(back) + 1;
       }
       if (!entry) image = await shot(`blocked_${v.blockers.length + 1}`, 'Something covers the article');
+      // A control is known by its label, and one with none by its place.
+      const mark = (i) => `${entry?.step}|${found.buttons[i].label || `${Math.round(found.buttons[i].box.left)},${Math.round(found.buttons[i].box.top)}`}`;
+      const times = (i) => (i == null ? 0 : tried.filter((t) => t === mark(i)).length);
+      // The rule's control did not close it: the model is asked.
+      const ruled = found.rule_button;
+      if (times(ruled)) found = { ...found, rule_button: null, rule_has_reject: null };
       const j = await judge(found, image);
       // After a tap, a box of another kind is a new blocker; the same kind is the next layer of this one.
       if (!entry || (!back && taps > 0 && j.kind !== entry.kind)) {
@@ -243,26 +254,41 @@ async function visit(s, v, index, moved = null) {
       // notice is recorded as having no refusal. Never for a box that sells or signs up.
       // Only on a confident reading of both the kind and the control, and never a link to another
       // address, unless this is a consent page standing where the article should be.
+      // A refusal that was tapped and did not refuse counts as none.
+      const refuse = times(j.button) ? null : j.button;
       const way = j.proceed == null ? null : found.buttons[j.proceed].href;
-      const accept = j.button == null && j.proceed != null && ['consent', 'age_gate'].includes(j.kind)
+      const accept = refuse == null && j.proceed != null && !times(j.proceed) && ['consent', 'age_gate'].includes(j.kind)
         && !j.low.includes('kind') && !j.low.includes('proceed')
         && (!way || (gate && new URL(way).host === new URL(v.url).host));
-      const button = accept ? j.proceed : j.button;
-      if (button == null || taps >= TAPS_PER_BLOCKER || readTaps() >= TAPS_PER_VISIT) {
+      // With no other way, the same control gets one more tap: the first can come too early.
+      const once = j.button ?? ruled;
+      const button = accept ? j.proceed : refuse ?? (times(once) === 1 ? once : null);
+      // No way out right after a tap: the box may be between two states. Look once more.
+      if (button == null && fresh) {
+        fresh = false;
+        await settle(1500);
+        found = await findBlocker(page, article);
+        continue;
+      }
+      if (button == null || (!accept && taps >= TAPS_PER_BLOCKER) || readTaps() >= TAPS_PER_VISIT) {
         close(false);
         if (found.top != null) left_up.push({ top: found.top, largest: found.largest });
         return !found.locked;
       }
-      // Taking the way on means no refusal was offered, whatever the model said.
+      // Taking the way on means no refusal was offered, whatever the model said. The way on is
+      // counted by itself: the taps before it were tries at a refusal that was not one.
       if (accept) {
-        if (j.has_reject === true) low(`blocker_${n}.has_reject`);
+        if (j.has_reject !== false) low(`blocker_${n}.has_reject`);
         entry.has_reject = false;
+        taps = 0;
       }
       if (j.low.includes(accept ? 'proceed' : 'button')) low(`blocker_${n}.button`);
       const from = place();
+      tried.push(mark(button));
+      fresh = true;
       await tapButton(page, found, button);
       taps++;
-      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[button]?.label ?? '').slice(0, 80), chosen_by: j.chosen_by });
+      v.taps.push({ step: entry.step, purpose: 'dismiss', label: (found.buttons[button]?.label ?? '').slice(0, 80), chosen_by: accept ? j.proceed_by : j.chosen_by });
       await closeNewTabs();
       if (place() !== from) {
         left = true;

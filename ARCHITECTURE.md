@@ -146,11 +146,24 @@ export async function findBlocker(page, article)
 //      // A frame is part of it only when the frame lies over the page (it sits in a fixed or modal box
 //      // of its parent). A frame in the page's own flow only fills room the page gave it, however
 //      // big, and is counted under Ads.
-//      buttons: [{ index, label, role, box, frame, href }],   // every visible control in it, all frames;
+//      buttons: [{ index, label, role, box, at, frame, href }],   // every control in it a touch reaches, all frames;
+//                                          // at: { x, y } where a touch reaches it, the middle of its box first
 //                                          // href: where a link goes, null when it stays in the document
 //                                          // box: { top, bottom, left, right } in the page's viewport
-//      rule_button: number|null            // index of the button a rule says clears it
+//                                          // label: its text or accessible name; ✕ for a close control with neither
+//      rule_button: number|null,           // index of the button a rule says clears it
+//      rule_proceed: number|null           // index of a known consent platform's own accept control
 //    }
+// A control is a button or link, or a plain box that shows a pointer and a short label. A box
+// marked as a button that holds controls of its own is read through to them. A control that
+// lies under another box is not listed: a touch there reaches the other box.
+// A box that stands on a fixed sheet (a dimmed layer with the box beside it in the markup, fixed or
+// not) is one overlay with the sheet: its text and controls are read, and its points count for the sheet.
+// rule_button is, in order: a known consent platform's one-tap reject; else the one control that
+// a touch reaches and that is a close mark (×), is named close or dismiss, is a textless icon
+// whose id, class, alt or file name says close or dismiss, or is the grip of Google's anchor ad
+// (drawn in a closed shadow tree, found by where its host answers a touch); else, with none of
+// those, the one drawing with no text and no name that a finger can hit in the top right corner of the box.
 
 export async function tapButton(page, blocker, index)     // taps it; resolves when the page settles
 ```
@@ -220,6 +233,9 @@ export function createDecider(env = process.env, fetchImpl = fetch)
 ```js
 export const CONFIDENCE_FLOOR = 0.4;   // a choice below this is low confidence
 export const MARGIN_FLOOR = 0.15;      // so is a top-two gap below this
+// proceed is not low when the doubt is only between controls: "none" at 0.15 or less.
+// button: when the model is sure a refusal is offered (0.8 or more) and still picks none, its
+// best guess at the control (0.25 or more) is given, marked low.
 
 export function blockerRequest(blocker, { lang })           // -> request
 export function readBlocker(answers, blocker)
@@ -299,9 +315,16 @@ For each article, in order. A screenshot is taken at every step named in bracket
 3. While something covers the article: record it [blocked_N], choose a button (a rule first, then
    the decision model, then the fallback LLM), tap it, record the result [cleared_N]. At most 3
    taps per blocker and 6 per visit. A consent notice with no way to refuse is accepted when the
-   model is sure of its kind and of the control, and the control is not a link to another address.
-   Whenever this accept path is taken the blocker is stored with `has_reject: false`, and
-   `blocker_N.has_reject` is added to `low_confidence` when the model had said it was true.
+   kind and the control are sure (a known platform's own accept control, or a model sure of both),
+   and the control is not a link to another address. A control that was tapped and left its box
+   standing is not the way out: a refusal that did not refuse (it led to an offer, to settings, or
+   back to the same notice) counts as none, so the accept path is taken; with no other way the same
+   control gets one more tap and no third. When no way out is seen right after a tap, the box is
+   looked at once more 1.5 s later: it may be between two states. Whenever the accept path is taken the blocker is stored
+   with `has_reject: false`, its `taps_to_clear` counts from the accept tap (the taps before it
+   were tries at a refusal that was not one; they stay in `taps` and in taps to read), the 3-tap
+   limit does not stop it, and `blocker_N.has_reject` is added to `low_confidence` unless the
+   model had said there was no refusal.
    A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
    the page or still covers the article at the end, unless a wall was detected, in which case it
    is `wall`. A `could_not_clear` visit is scored under Pop-ups (trigger row plus 15 for a box that

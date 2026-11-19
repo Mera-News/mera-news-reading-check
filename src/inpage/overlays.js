@@ -17,6 +17,8 @@
   const BAR = 'header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]';
   const MODAL = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
   const roots = new Set(whole ? [body] : []);
+  // Roots that are not lifted themselves: boxes laid on a fixed sheet.
+  const laid = new Set();
 
   // The outermost fixed, sticky or modal ancestor of el, or null when el is ordinary page content.
   const rootOf = (el) => {
@@ -48,6 +50,15 @@
     }
     return el;
   };
+  // Whether a lifted box lies over the article where the article is on screen, not under it as a backdrop does.
+  const overArticle = (box) => {
+    if (!art) return false;
+    const r = art.getBoundingClientRect();
+    const stack = document.elementsFromPoint((Math.max(0, r.left) + Math.min(vw, r.right)) / 2, (Math.max(0, r.top) + Math.min(vh, r.bottom)) / 2);
+    const at = stack.indexOf(box);
+    const page = stack.findIndex((n) => art.contains(n));
+    return at >= 0 && (page < 0 || at < page);
+  };
   const coveredAt = (x, y) => {
     const el = topAt(x, y);
     let root = el ? rootOf(el) : null;
@@ -55,47 +66,95 @@
     // something else lies under it.
     if (root && getComputedStyle(root).position === 'sticky'
       && !document.elementsFromPoint(x, y).some((n) => shown(n) && !root.contains(n) && !n.contains(root))) root = null;
+    // The lifted box next under the top one here, with nothing of the article between them.
+    let sheet = null;
+    if (el && !(art && (art.contains(el) || el.contains(art)))) {
+      for (const n of el.getRootNode().elementsFromPoint(x, y)) {
+        if (!shown(n) || n.contains(el) || root?.contains(n)) continue;
+        if (n === body || n === html || (art && (n.contains(art) || art.contains(n)))) break;
+        sheet = rootOf(n);
+        if (sheet) break;
+      }
+    }
+    // A box laid on a sheet over the article without being lifted itself stands over the article
+    // too: its outermost holder that is not the page.
+    if (!root && sheet && overArticle(sheet)) {
+      root = el;
+      for (let n = el.parentElement; n && n !== body && n !== html && !n.contains(sheet) && !n.contains(art); n = n.parentElement) root = n;
+      laid.add(root);
+    }
     if (root) roots.add(root);
-    return { el, root, on: whole || !!root };
+    return { el, root, sheet: root ? sheet : null, on: whole || !!root };
   };
 
   const hits = points.map(([x, y]) => coveredAt(x, y));
   const centre = coveredAt(vw / 2, vh / 2).on;
 
+  const CONTROL = 'button,a,[role=button],input[type=button],input[type=submit]';
   const CLOSE = /^[×✕✖✗✘⨯╳xX]$/;
   const NAMED = /\b(close|dismiss)\b/i;
   const clean = (t) => (t ?? '').replace(/\s+/g, ' ').trim();
+  // A control drawn as an icon says what it does only in the names its markup gives it.
+  const ICON = /(?<![a-z])(close|dismiss)(?!d|ure)/i;
+  const names = (n) => [n.id, n.getAttribute('class'), n.getAttribute('alt'), n.getAttribute('src')?.split(/[/?#]/).findLast((p) => /\.\w+$/.test(p)), n.getAttribute('href')?.split('#')[1]]
+    .join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+  const iconClose = (el) => ICON.test(names(el)) || [...el.querySelectorAll('svg,use,img,i,span')].some((n) => ICON.test(names(n)));
+  // Where a touch reaches el, the middle of its box first: a control under another box closes
+  // nothing, and one half under it is tapped on the half that shows.
+  const touch = (el, r) => [[0.5, 0.5], [0.85, 0.5], [0.15, 0.5], [0.5, 0.2], [0.5, 0.8]]
+    .map(([fx, fy]) => [Math.min(vw - 1, Math.max(0, r.left + r.width * fx)), Math.min(vh - 1, Math.max(0, r.top + r.height * fy))])
+    .find(([x, y]) => {
+      for (let n = topAt(x, y); n; n = n.parentNode ?? n.host) if (n === el) return true;
+      return false;
+    }) ?? null;
   const elements = [];
   const buttons = [];
   const texts = [];
-  const visit = (el) => {
+  // `box`: the overlay el is in.
+  const visit = (el, box) => {
     const r = el.getBoundingClientRect();
     const onScreen = r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw && shown(el);
-    const control = el.matches('button,a,[role=button],input[type=button],input[type=submit]');
+    // A box marked as a button that holds controls of its own is their holder, not one of them.
+    const control = el.matches(CONTROL) && !el.querySelector(CONTROL);
     const clickSized = r.width >= 8 && r.height >= 8 && r.width <= 96 && r.height <= 96;
-    if (onScreen && (control || clickSized)) {
+    // A plain box is a control when it shows a pointer its parent does not and says in a few words what it does.
+    const plain = onScreen && !control && !el.matches('label,input,select,textarea') && getComputedStyle(el).cursor === 'pointer'
+      && (!el.parentElement || getComputedStyle(el.parentElement).cursor !== 'pointer') && !el.querySelector(CONTROL)
+      && /^.{1,40}$/.test(clean(el.innerText));
+    const pointer = () => control || getComputedStyle(el).cursor === 'pointer';
+    if (onScreen && (control || plain || clickSized)) {
       const text = clean(el.matches('input') ? el.value : el.innerText);
       const aria = clean(el.getAttribute('aria-label'));
       const title = clean(el.getAttribute('title'));
-      const close = CLOSE.test(text) || NAMED.test(aria) || NAMED.test(title) || (!text && CLOSE.test(aria || title));
-      if (control || (close && clickSized)) {
+      const icon = !text && clickSized && iconClose(el);
+      const at = touch(el, r);
+      const close = (CLOSE.test(text) || NAMED.test(aria) || NAMED.test(title) || (!text && CLOSE.test(aria || title)) || icon) && !!at;
+      // A drawing with no name, that a finger can hit, in the top right corner of the box: where a way out is put.
+      const corner = !close && !text && !aria && !title && clickSized && r.width >= 20 && r.height >= 20 && r.width <= 64 && r.height <= 64
+        && r.top - box.top < Math.max(64, box.height * 0.15) && box.right - r.right < Math.max(64, box.width * 0.15)
+        && r.top > box.top - 24 && r.right < box.right + 24 && pointer() && !!at;
+      // A control that lies under another box cannot be tapped: it is not listed.
+      if ((control || plain) && !at) return;
+      if (control || plain || corner || (close && clickSized)) {
         elements.push(el);
         buttons.push({
-          label: (text || aria || title).slice(0, 80),
+          label: (text || aria || title || (close ? '✕' : '')).slice(0, 80),
           role: el.getAttribute('role') || (el.matches('a') ? 'link' : control ? 'button' : 'generic'),
           box: { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) },
+          at,
           close,
+          corner,
           // Where a link goes, unless it stays in the document.
           href: el.matches('a[href]') && !/^(#|javascript:)/i.test(el.getAttribute('href').trim()) ? el.href : null,
         });
         return;
       }
     }
-    for (const child of el.children) visit(child);
+    for (const child of el.children) visit(child, box);
     if (el.shadowRoot) {
       for (const child of el.shadowRoot.children) {
         if (shown(child)) texts.push(clean(child.innerText));
-        visit(child);
+        visit(child, box);
       }
     }
   };
@@ -103,13 +162,31 @@
   const outer = [...roots].filter((r) => ![...roots].some((o) => o !== r && o.contains(r)));
   // Boxes are counted one by one: three thin bars are not one overlay. Where one box is an
   // overlay by itself, the thin ones beside it are left out of its text and controls.
-  const share = (o) => hits.filter((h) => whole || (h.root && o.contains(h.root))).length;
+  // A box that stands on a sheet is one overlay with it, not a bar beside it: its points count
+  // for the sheet, and its text and controls are read with the sheet's.
+  const share = (o) => hits.filter((h) => whole || (h.root && (o.contains(h.root) || (h.sheet && o.contains(h.sheet))))).length;
   const largest = Math.max(0, ...outer.map(share));
   const big = outer.filter((o) => share(o) > points.length * 0.3);
-  const used = big.length ? big : outer;
+  const onBig = outer.filter((o) => !big.includes(o) && hits.some((h) => h.sheet && o.contains(h.root) && big.some((g) => g.contains(h.sheet))));
+  const used = big.length ? [...big, ...onBig] : outer;
   for (const root of used) {
     texts.unshift(clean(root.innerText));
-    visit(root);
+    visit(root, whole ? { top: 0, right: vw, width: vw, height: vh } : root.getBoundingClientRect());
+  }
+
+  // Google's anchor ad folds away by a grip drawn in a closed shadow tree, which no scan reaches:
+  // the grip is where its host answers a touch, just below a top ad or just above a bottom one.
+  for (const host of document.querySelectorAll('ins[data-anchor-status] > .grippy-host')) {
+    if (!used.some((o) => o.contains(host))) continue;
+    const r = host.getBoundingClientRect();
+    const x = r.left + 28;
+    const y = [r.top + 12, r.top - 12].find((at) => at > 0 && at < vh && topAt(x, at) === host);
+    if (y == null) continue;
+    elements.push(host);
+    buttons.push({
+      label: '✕', role: 'button', at: [x, y], close: true, corner: false, href: null,
+      box: { top: Math.round(y - 10), bottom: Math.round(y + 10), left: Math.round(x - 10), right: Math.round(x + 10) },
+    });
   }
 
   // Kept so a later call in this frame can match an element to its button index.
@@ -119,7 +196,8 @@
     covered: hits.map((h) => h.on),
     kept: hits.map((h) => whole || (!!h.root && used.some((o) => o.contains(h.root)))),
     largest,
-    top: used.length ? Math.min(...used.map((o) => o.getBoundingClientRect().top)) : null,
+    // Of the lifted boxes: one laid on a sheet may move with the page while its sheet stays.
+    top: used.length ? Math.min(...(used.some((o) => !laid.has(o)) ? used.filter((o) => !laid.has(o)) : used).map((o) => o.getBoundingClientRect().top)) : null,
     inFrame: hits.map((h) => !!h.el && /^I?FRAME$/.test(h.el.tagName)),
     centre,
     locked,

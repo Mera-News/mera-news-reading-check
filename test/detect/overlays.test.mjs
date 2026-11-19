@@ -38,6 +38,49 @@ const pages = {
   'http://site.test/window': doc(`<article><h1>Headline</h1><p>Opening line of the story.</p>
     <div style="position:relative;height:500px;clip-path:inset(0)"><div style="position:fixed;inset:0;background:#abc">Advertisement <a href="/ad">Learn more</a></div></div>
     ${'<p>Body text of the story, long enough to fill a line or two.</p>'.repeat(40)}</article>`),
+  // The pages below hide the box when its way out is tapped.
+  'http://site.test/icon': doc(ARTICLE + modal('<p>Join our newsletter</p><button>Subscribe</button><button class="box__btn" onclick="document.getElementById(\'m\').remove()"><svg class="icon icon--close" width="24" height="24"></svg></button>')),
+  'http://site.test/icon-div': doc(ARTICLE + modal('<div class="popupClose" style="width:32px;height:32px" onclick="document.getElementById(\'m\').remove()"></div><p>Join our newsletter</p><button>Subscribe</button><div class="enclosed disclosure" style="width:32px;height:32px"></div>')),
+  'http://site.test/icon-img': doc(ARTICLE + modal('<a href="#" onclick="document.getElementById(\'m\').remove()"><img alt="Close" width="24" height="24" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a><p>Join our newsletter</p><button>Subscribe</button>')),
+  'http://site.test/close-covered': doc(ARTICLE + modal('<span style="display:inline-block;width:32px;height:32px">×</span><p>Join our newsletter</p><button>Subscribe</button>')
+    + '<div style="position:fixed;top:100px;left:0;width:200px;height:120px;background:#abc">Advertisement</div>'),
+  'http://site.test/held': doc(ARTICLE + `<div id="m" role="button" tabindex="0" style="position:fixed;inset:0;background:#fff"><p>Join our newsletter</p><button>Subscribe</button><button aria-label="Close pop-up" onclick="document.getElementById('m').remove()"><svg width="24" height="24"></svg></button></div>`),
+  // Controls that are plain boxes: only the pointer says they can be tapped.
+  'http://site.test/plain-controls': doc(ARTICLE + modal(`<p>We care about your privacy</p><p style="cursor:pointer">${'Tap anywhere in this long paragraph to read about how we and our partners use your data. '.repeat(2)}</p>
+    <div class="btn"><span><div style="cursor:pointer" onclick="document.getElementById('m').remove()"><span>Accept all</span></div></span></div>
+    <div class="btn"><span><div style="cursor:pointer"><span>Reject all</span></div></span></div>`)),
+  // A sheet over the page and, beside it in the markup, the box that stands on it.
+  'http://site.test/sheet': doc(`${ARTICLE}<div id="s" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10"></div>
+    <div id="b" style="position:fixed;left:20px;right:20px;top:300px;height:200px;z-index:11;background:#fff"><p>Before you go</p><a href="http://shop.test/">A story from a sponsor</a>
+    <div class="exitCloseBtn" style="position:absolute;top:8px;right:8px;width:24px;height:24px" onclick="document.getElementById('s').remove();document.getElementById('b').remove()"></div></div>
+    <div style="position:fixed;left:0;right:0;bottom:0;height:60px;background:#dde">Advertisement <a href="http://shop.test/">Shop</a></div>`),
+  'http://site.test/sheet-flow': doc(`${ARTICLE}<div style="position:fixed;inset:0;background:#000;opacity:.4;z-index:10"></div>
+    <div style="position:absolute;top:60px;left:0;width:100%;z-index:11"><div style="background:#fff;height:560px"><p>Your choices regarding cookies</p><button>Submit preferences</button></div></div>`),
+  'http://site.test/backdrop': doc(`<div style="position:fixed;inset:0;background:#eef"></div><div style="position:relative"><a href="/">Home</a>${ARTICLE.replaceAll('article', 'section')}</div>`),
+  // The way out is a drawing in the corner that no name tells apart.
+  'http://site.test/corner': doc(`${ARTICLE}<div id="m" style="position:fixed;inset:0;background:#fff"><div class="a1b2" style="position:absolute;top:12px;right:12px;width:28px;height:28px;cursor:pointer" onclick="document.getElementById('m').remove()"><svg width="28" height="28"></svg></div>
+    <p style="margin-top:80px">Sponsored</p><div style="width:20px;height:20px;cursor:pointer"><svg width="20" height="20"></svg></div><a href="http://shop.test/">Learn more</a></div>`),
+  'http://site.test/corner-named': doc(`${ARTICLE}<div id="m" style="position:fixed;inset:0;background:#fff"><div class="a1b2" style="position:absolute;top:12px;right:12px;width:28px;height:28px;cursor:pointer"><svg width="28" height="28"></svg></div>
+    <p style="margin-top:80px">Sponsored</p><button aria-label="Close" style="width:40px;height:40px"></button></div>`),
+  'http://site.test/corner-share': doc(`${ARTICLE}<div style="position:fixed;inset:0;background:#fff"><button aria-label="Share this story" style="position:absolute;top:12px;right:12px;width:28px;height:28px"></button><p>A story in pictures</p></div>`),
+  'http://site.test/consent-accept': doc(ARTICLE + `<div class="fc-consent-root"><div class="fc-dialog-container" style="position:fixed;inset:0;background:#fff">
+    <p>This site asks for consent to use your data</p><button class="fc-cta-consent">Consent</button><button class="fc-cta-manage-options">Manage options</button></div></div>`),
+  // A second notice lies over the button of the first.
+  'http://site.test/stacked': doc(`${ARTICLE}<div style="position:fixed;inset:0;background:#fff"><p>This site asks for consent</p><button>Learn more</button>
+    <button style="position:absolute;left:40px;right:40px;top:650px;height:44px">Consent</button></div>
+    <div id="bar" style="position:fixed;left:0;right:0;top:620px;height:160px;background:#222;color:#fff"><p>We use cookies</p><button onclick="document.getElementById('bar').remove()">Agree</button></div>`),
+  // Another box lies over the middle of the button and leaves its right end free.
+  'http://site.test/half-covered': doc(`${ARTICLE}<div id="m" style="position:fixed;inset:0;background:#fff"><p>We use cookies</p>
+    <button style="position:absolute;left:40px;width:330px;top:650px;height:44px" onclick="document.getElementById('m').remove()">Reject all</button></div>
+    <div style="position:fixed;left:0;width:260px;top:500px;height:300px"></div>`),
+  // A sticky ad whose grip is drawn in a closed shadow tree, as Google's anchor ad does.
+  'http://site.test/grip': doc(`${ARTICLE}<ins id="gpt_unit_1" data-anchor-status="displayed" style="display:block;position:fixed;top:0;left:0;width:100%;height:420px;background:#dde">
+    <iframe src="http://frame.test/ad" style="display:block;width:100%;height:415px;border:0"></iframe>
+    <div class="grippy-host" style="position:absolute;top:420px;width:100%"></div></ins><script>
+    document.querySelector('.grippy-host').attachShadow({ mode: 'closed' }).innerHTML =
+      '<div style="position:absolute;top:0;left:0;width:80px;height:25px;background:#fff" onclick="document.querySelector(\\'ins\\').style.height = 0; document.querySelector(\\'iframe\\').remove()"></div>';
+  </script>`),
+  'http://frame.test/ad': doc('<p>Folding piano</p><a href="http://shop.test/">Open</a>'),
   'http://site.test/consent': doc(ARTICLE + `<div id="acconsento-click"><div class="acconsento-click-consent-banner" style="position:fixed;inset:0;background:#fff">
     <p>We use cookies</p>
     <div id="acconsento-click-button-accept-all"><div role="button">Accept all</div></div>
@@ -159,4 +202,98 @@ test('a sticky box counts only where it lies over other content', async () => {
 
 test('a fixed box seen through a window that scrolls with the page is page content', async () => {
   assert.equal(await open('window'), null);
+});
+
+test('a close control drawn as an icon is found by its name', async () => {
+  for (const path of ['icon', 'icon-div', 'icon-img']) {
+    const b = await open(path);
+    assert.equal(b.buttons.filter((x) => x.label === '✕').length, 1, path);
+    assert.equal(b.buttons[b.rule_button].label, '✕', path);
+    await tapButton(page, b, b.rule_button);
+    assert.equal(await findBlocker(page, article), null, path);
+  }
+});
+
+test('a close mark that lies under another box is not the way out', async () => {
+  const b = await open('close-covered');
+  assert.equal(b.rule_button, null);
+});
+
+test('a sticky ad folds away by a grip drawn in a closed shadow tree', async () => {
+  const b = await open('grip');
+  assert.equal(b.buttons[b.rule_button].frame, 'top');
+  assert.equal(b.buttons[b.rule_button].label, '✕');
+  await tapButton(page, b, b.rule_button);
+  assert.equal(await findBlocker(page, article), null);
+});
+
+test('controls inside a box that is itself marked as a button are found', async () => {
+  const b = await open('held');
+  assert.deepEqual(b.buttons.map((x) => x.label), ['Subscribe', 'Close pop-up']);
+  assert.equal(b.rule_button, 1);
+});
+
+test('a plain box that shows a pointer and a short label is a control', async () => {
+  const b = await open('plain-controls');
+  assert.deepEqual(b.buttons.map((x) => [x.label, x.role]), [['Accept all', 'generic'], ['Reject all', 'generic']]);
+  await tapButton(page, b, 0);
+  assert.equal(await findBlocker(page, article), null);
+});
+
+test('a box that stands on a sheet is read with it, and a bar the sheet covers is not', async () => {
+  const b = await open('sheet');
+  assert.match(b.text, /Before you go/);
+  assert.deepEqual(b.buttons.map((x) => x.label), ['A story from a sponsor', '✕']);
+  await tapButton(page, b, b.rule_button);
+  assert.equal(await findBlocker(page, article), null);
+});
+
+test('a box laid on a fixed sheet without being fixed itself is part of the overlay', async () => {
+  const b = await open('sheet-flow');
+  assert.match(b.text, /Your choices regarding cookies/);
+  assert.deepEqual(b.buttons.map((x) => x.label), ['Submit preferences']);
+  assert.ok(b.largest > 0.9);
+  // The sheet stays put when the page scrolls, so the overlay does too.
+  await page.evaluate(() => scrollTo(0, 40));
+  assert.equal((await findBlocker(page, article)).top, 0);
+});
+
+test('a page laid over a fixed backdrop is not an overlay', async () => {
+  assert.equal(await open('backdrop'), null);
+});
+
+test('a lone drawing in the top right corner of a box is its way out when no control is named as one', async () => {
+  const b = await open('corner');
+  assert.deepEqual(b.buttons.map((x) => x.label), ['', 'Learn more']);
+  assert.equal(b.rule_button, 0);
+  await tapButton(page, b, 0);
+  assert.equal(await findBlocker(page, article), null);
+  const named = await open('corner-named');
+  assert.equal(named.buttons[named.rule_button].label, 'Close');
+  // A control in that corner that says what it is, and is not a close, is not the way out.
+  assert.equal((await open('corner-share')).rule_button, null);
+});
+
+test('a known consent platform with no refusal in one tap is named with its accept control', async () => {
+  const b = await open('consent-accept');
+  assert.equal(b.rule_kind, 'consent');
+  assert.equal(b.rule_button, null);
+  assert.equal(b.rule_has_reject, null);
+  assert.equal(b.buttons[b.rule_proceed].label, 'Consent');
+  assert.equal((await open('consent')).rule_proceed, 0);
+  assert.equal((await open('modal')).rule_proceed, null);
+});
+
+test('a control under another box is left out, and the box on top is read with the one it lies on', async () => {
+  const b = await open('stacked');
+  assert.deepEqual(b.buttons.map((x) => x.label), ['Learn more', 'Agree']);
+  await tapButton(page, b, 1);
+  assert.deepEqual((await findBlocker(page, article)).buttons.map((x) => x.label), ['Learn more', 'Consent']);
+});
+
+test('a control that another box half covers is tapped where a touch reaches it', async () => {
+  const b = await open('half-covered');
+  assert.deepEqual(b.buttons.map((x) => x.label), ['Reject all']);
+  await tapButton(page, b, 0);
+  assert.equal(await findBlocker(page, article), null);
 });
