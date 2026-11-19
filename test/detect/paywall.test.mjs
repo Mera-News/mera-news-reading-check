@@ -109,3 +109,11 @@ test('a script written with spaces is measured as before: under 300 characters i
   const more = await read(t, cutAfter(SENTENCE.repeat(3).trim(), text(1)));
   assert.equal(more.facts.rule_level, 'lead_in');
 });
+
+test('a paragraph of 599 letters shown at half is a lead-in, as the rounded count of 300 says', async (t) => {
+  const p = SENTENCE.repeat(6).slice(0, 599);
+  assert.equal(p.trim().length, 599);
+  const head = ld({ isAccessibleForFree: false, wordCount: 900 });
+  const { facts } = await read(t, shell(`<div id="body" style="max-height:100px;overflow:hidden"><p style="height:200px;margin:0;overflow:hidden">${p}</p>${paras(6)}</div>${wall}`, head));
+  assert.deepEqual([facts.visible_chars, facts.rule_level], [300, 'lead_in']);
+});

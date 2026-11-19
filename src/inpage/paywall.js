@@ -55,7 +55,7 @@
   // How much was read, for telling opening lines from nothing. A Han, kana or Hangul character
   // carries about what three letters of an alphabet do, so it counts as three.
   const DENSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
-  const lead = ps.reduce((n, p, i) => n + (textOf(p).length + 2 * (textOf(p).match(DENSE)?.length ?? 0)) * parts[i], 0);
+  const lead = Math.round(ps.reduce((n, p, i) => n + (textOf(p).length + 2 * (textOf(p).match(DENSE)?.length ?? 0)) * parts[i], 0));
 
   const gatedShown = gated.some((css) => {
     try {
