@@ -119,6 +119,10 @@ reader would see it. "Limited free articles" is recorded only when the page says
 in its markup. Markup that honestly declares paywalled content (`isAccessibleForFree`) is noted in
 the report.
 
+**A paywall shown as a box.** A wall put up as a box over the page is charged under Paywall and
+under Pop-ups. A paywall is not a fault, but putting it up as a box over the page is an
+interruption of its own.
+
 Anchor: Google's flexible sampling guidance.
 
 ### 4. Page structure (weight 20)
