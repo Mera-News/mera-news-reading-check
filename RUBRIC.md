@@ -47,9 +47,11 @@ Start at 100 and subtract, per overlay that is not a compliant consent notice:
 
 **A box that makes the reader watch an ad.** Some boxes offer one way on: a control that plays an
 ad, after which the article can be read. The tool taps it, waits for the ad to end (60 seconds at
-most) and reads on, so the visit is judged like any other that was read. This is the worst box a
-reader can get past, and it costs more than any box that closes: 45 points on top of the row for
-when it appeared. The taps the ad takes are not charged again as "more than one tap", and the
+most, and once more when an ad that shows no count was closed too early) and reads on, so the
+visit is judged like any other that was read. This is the worst box a reader can get past, and it
+costs more than a box that appeared the same way and closes: 45 points on top of the row for when
+it appeared, where a box that closes adds 30 at most. A box whose control closes it with no ad
+shown is a box like any other. The taps the ad takes are not charged again as "more than one tap", and the
 visit does not count toward the overall cap. The time the reader was made to wait is recorded. An
 ad that is still up when the wait is over leaves a box that could not be cleared. A box of this
 kind that also has a close control of its own is closed by that, and is a box like any other.

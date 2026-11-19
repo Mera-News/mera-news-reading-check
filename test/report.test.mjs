@@ -27,7 +27,7 @@ function result(over = {}) {
     }],
     translation: { notranslate: false, lang_declared: BAD, lang_detected: 'eng', lang_matches: true, text_as_image_share: 0, selection_blocked: false, pass: { ran: false, target: null, translated: null, reason: BAD } },
     lead: { taps_to_read: 1, first_screen: { article: 0.5, ads: 0.1, overlay: 0, chrome: 0.4 }, scroll_cost: { scroll_screens: 5, article_screens: 3 } },
-    scores: { rubric_version: 2, overall: 71.4, capped: false, criteria: { popups: { score: 65, deductions: ['overlay_at_load', BAD] }, ads: crit(null), paywall: crit(100), structure: crit(90), translation: crit(95) } },
+    scores: { rubric_version: 3, overall: 71.4, capped: false, criteria: { popups: { score: 65, deductions: ['overlay_at_load', BAD] }, ads: crit(null), paywall: crit(100), structure: crit(90), translation: crit(95) } },
     findings: [{ criterion: 'popups', key: BAD, text: BAD, guide: 'javascript:alert(1)' }, { criterion: 'ads', key: 'k', text: 'ok', guide: 'https://mera.news/docs/guide/ads' }],
     ...over,
   };
