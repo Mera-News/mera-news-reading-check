@@ -79,6 +79,8 @@ describe('what a visit is called', { concurrency: 2 }, () => {
     assert.ok(visit.low_confidence.includes('timeout'));
     assert.deepEqual(criteria.paywall, { score: 100, deductions: [] });
     assert.equal(criteria.structure.score, null);
+    // The wait at the top was never finished: what might have come up there is not known.
+    assert.deepEqual(criteria.popups, { score: null, not_rated: 'timeout', deductions: [] });
   });
 
   it('scores a wall the markup declares as a free sign-up when the model is sure its box asks only for that', async () => {

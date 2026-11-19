@@ -195,7 +195,8 @@ blocking overlay took more than one tap to clear or could not be cleared, or the
 
   A site that was reached and had article pages always has a score. Within it, a criterion is not
   rated for a visit only for its own reason: `ads_not_served`, a translate pass that could not be
-  run, or `could_not_clear` for Paywall.
+  run, `could_not_clear` for Paywall, or `timeout` for Pop-ups when a visit that read the article
+  ran out of time before the wait at the top was done.
 
 ## Confidence
 

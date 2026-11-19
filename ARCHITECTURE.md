@@ -320,7 +320,9 @@ For each article, in order. A screenshot is taken at every step named in bracket
    A bot challenge or a captcha in place of the article (the common firewalls' pages, a captcha
    frame or widget) ends the visit as `blocked` with reason `challenge`.
    A page answered with status 451, or one the reader is sent on to that is short and names
-   that status, ends the visit as `blocked` with reason `http_451`.
+   that status, ends the visit as `blocked` with reason `http_451`. An address that still holds
+   the last part of the article's own path is the article, moved, and a 451 written among other
+   digits is a count.
 2. Wait 2 s [arrive_2s], then to 6 s [arrive_6s]. Record what the first screen holds.
 3. While something covers the article: record it [blocked_N], choose a button (a rule first, then
    the decision model, then the fallback LLM), tap it, record the result [cleared_N]. At most 3
@@ -339,12 +341,17 @@ For each article, in order. A screenshot is taken at every step named in bracket
    were tries at a refusal that was not one; they stay in `taps` and in taps to read), the 3-tap
    limit does not stop it, and `blocker_N.has_reject` is added to `low_confidence` unless the
    model had said there was no refusal.
-   Taps are remembered for the whole visit, by box and control: once any tap has left a notice
-   standing or brought the reader back to it, no other refusal is tried on it. A box that the
-   tool's own tap put up and that led back to an earlier box is taken out of `blockers`: a reader
+   Taps that left something up are remembered for the whole visit, by box and control: once any
+   tap has left a notice standing or put up something that led back to it, no other refusal is
+   tried on it. A tap after which nothing was up worked and is forgotten: a notice the page shows
+   once more is refused again and marked as returned. A box that the
+   tool's own tap put up and that led back to an earlier box is taken out of `blockers`, with its
+   pictures and its `low_confidence` keys, and its taps are kept under the earlier box: a reader
    who takes the way on never meets it. A box with a sure way on and no refusal of its own that a
-   refusal on a consent notice put up is that notice's next screen, whatever it sells, and is one
-   wherever the session meets it again. A box of another kind that such a refusal put up and that
+   refusal on a consent notice put up is that notice's next screen when it sells or the model
+   cannot place it, and, once its way on has cleared it, is one wherever the site's other articles
+   meet it. One the model is sure is of another kind is recorded as a box of its own and its way on
+   is taken, unless it asks for a sign-up. A box that such a refusal put up and that
    has no way out gets the page opened again, once, like the row of ads.
    A box whose kind the model is unsure of (or reads as one that sells with confidence under 0.8)
    still gets the way on the model names tried before the walk gives up, under the same guard
@@ -354,7 +361,9 @@ For each article, in order. A screenshot is taken at every step named in bracket
    A thin bar (a quarter of the screen or less) that only stands on a big box's sheet is the
    site's own bar or another notice: its text and controls are left out of the big box unless it
    holds most of the words or lies over one of the box's controls, so its close mark is never
-   taken for the box's and its tap is never charged to the box. A lifted box shown wholly outside
+   taken for the box's and its tap is never charged to the box. A bar that says nothing but what
+   its controls say is the box's own close mark or row of buttons, shown apart from it, and is
+   read with it. A lifted box shown wholly outside
    the lifted box that holds it in the markup is a box of its own. An element with nothing in it
    and nothing drawn covers nothing, though it still takes the touch. A box still up right after
    a tap on it is looked at once more 1.5 s later before anything is tapped again.
@@ -376,7 +385,8 @@ For each article, in order. A screenshot is taken at every step named in bracket
    A wall the markup declares is stored as `signup` when the model is sure the block after the
    text asks only for a free account. A visit whose clock runs out after the outcome was set to
    `read` or `wall` keeps that outcome and what was measured by then, with `timeout` in
-   `low_confidence`.
+   `low_confidence`. A `read` cut short before the wait at the top was over is not rated under
+   Pop-ups (`not_rated: timeout`): what a tap on the text or the wait brings up is not known.
 4. Scroll 80% of a screen at a time to the last paragraph [start, middle, end]. The first scroll
    of a visit is a touch, since some pages hold a notice back until the reader touches them. Clear any new
    blocker the same way. Tap a "continue reading" button or next-page link [continue_N] and

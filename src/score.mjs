@@ -117,6 +117,8 @@ function skip(c, v) {
   if (['blocked', 'not_an_article', 'error'].includes(v.outcome)) return v.outcome;
   if (v.outcome === 'could_not_clear' && (c === 'paywall' || (c === 'popups' && !stuckOnOverlay(v)))) return 'could_not_clear';
   if (c === 'ads' && v.ads && v.ads.served === false) return 'ads_not_served';
+  // The clock ran out on a read before the wait at the top was over: what a tap on the text or the wait brings up is not known.
+  if (c === 'popups' && v.outcome === 'read' && !v.ads && v.low_confidence?.includes('timeout')) return 'timeout';
   if (!v[FACTS[c]]) return 'no_facts';
   return null;
 }

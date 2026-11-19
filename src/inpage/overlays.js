@@ -246,10 +246,16 @@
   // notice with a way out of its own, unless it holds most of the words. Its text and controls
   // are left out, so its close mark is never taken for the big box's. Only a bar that lies over
   // a control of the others is in the reader's way and is read with them.
+  // A bar that says nothing but what its controls say is no notice: it is a close mark or a row of
+  // buttons of the big box, shown apart from it. One whose controls say nothing is a floating button.
   const words = (o) => clean(o.innerText).length;
+  const controlsOf = (o) => (o.matches(CONTROL) ? [o] : [...o.querySelectorAll(CONTROL)]);
+  const said = (n) => clean(n.matches('input') ? n.value : n.innerText) || clean(n.getAttribute('aria-label')) || clean(n.getAttribute('title'));
+  const row = (o) => controlsOf(o).some(said) && words(o) <= controlsOf(o).reduce((n, c) => n + clean(c.innerText).length, 0);
   const main = [...big, ...onBig].reduce((a, o) => (a && words(a) >= words(o) ? a : o), null);
-  const aside = big.length ? onBig.filter((o) => o !== main && o.getBoundingClientRect().height <= vh * 0.25) : [];
-  const used = big.length ? [...big, ...onBig.filter((o) => !aside.includes(o))] : outer;
+  const aside = big.length ? onBig.filter((o) => o !== main && o.getBoundingClientRect().height <= vh * 0.25 && !row(o)) : [];
+  // The big box's words come first in the text: what is read first is read last here.
+  const used = big.length ? [...onBig.filter((o) => !aside.includes(o)), ...big] : outer;
   for (const root of [...used]) {
     texts.unshift(clean(root.innerText));
     visit(root, whole ? { top: 0, right: vw, width: vw, height: vh } : root.getBoundingClientRect(), root);

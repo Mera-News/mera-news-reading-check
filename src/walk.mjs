@@ -89,11 +89,13 @@ const articleExposed = (page, selector) => page.evaluate((sel) => {
     for (let n = el; n && n !== document.body; n = n.parentElement) if (/fixed|sticky|absolute/.test(getComputedStyle(n).position)) return true;
     return false;
   };
-  // An element with nothing in it and nothing drawn hides nothing from the reader.
+  // An element with nothing in it and nothing drawn hides nothing from the reader. The same
+  // test as the one that finds what covers the page (inpage/overlays.js).
   const unseen = (el) => {
     const s = getComputedStyle(el);
     return !el.childNodes.length && !el.shadowRoot && !window.__readingCheck?.hosts?.has(el) && !/^(IMG|IFRAME|VIDEO|CANVAS|SVG|INPUT|OBJECT|EMBED)$/i.test(el.tagName) && s.backgroundImage === 'none'
-      && (s.backgroundColor === 'transparent' || Number(s.backgroundColor.match(/^rgba\(.*,\s*([\d.]+)\)$/)?.[1] ?? 1) < 0.05);
+      && (s.backgroundColor === 'transparent' || Number(s.backgroundColor.match(/^rgba\(.*,\s*([\d.]+)\)$/)?.[1] ?? 1) < 0.05)
+      && s.backdropFilter === 'none' && parseFloat(s.borderTopWidth) === 0 && ['::before', '::after'].every((p) => getComputedStyle(el, p).content === 'none');
   };
   let covered = 0;
   let other = 0;
@@ -253,11 +255,15 @@ async function visit(s, v, index, moved = null) {
     let returnedBefore = false;
     // Boxes after `from` in this run came up by the tool's own taps and are gone again, or led
     // back to it: a reader who takes the way on never meets them. They are not the page's.
+    // Nothing of them stays in the record: their taps were made on the way through `from`.
     const drop = (from) => {
       for (const b of run.splice(run.indexOf(from) + 1)) {
-        const at = v.blockers.indexOf(b);
-        v.blockers.splice(at, 1);
-        v.low_confidence = v.low_confidence.filter((k) => !k.startsWith(`blocker_${at + 1}.`));
+        // A box of this run is known by the number in its step: its place moves as others go.
+        const number = b.step.split('_')[1];
+        v.blockers.splice(v.blockers.indexOf(b), 1);
+        v.low_confidence = v.low_confidence.filter((k) => !k.startsWith(`blocker_${number}.`));
+        for (const t of v.taps) if (t.step === b.step) t.step = from.step;
+        v.shots = v.shots.filter((x) => x.step !== `blocked_${number}` && x.step !== `cleared_${number}`);
         bare.delete(b);
       }
       entry = from;
@@ -273,6 +279,10 @@ async function visit(s, v, index, moved = null) {
     // The last tap was a refusal, and the page has been opened again after one that led nowhere.
     let refusing = false;
     let reopened = false;
+    // The last tap has not been seen to leave anything up yet.
+    let pending = false;
+    // A box taken for a notice's next screen, whose way on was tapped just now.
+    let layer = null;
     const close = (cleared) => {
       if (!entry) return;
       entry.cleared = cleared;
@@ -283,7 +293,13 @@ async function visit(s, v, index, moved = null) {
       // Nothing is up after the page was opened again: what the refusal put up went with it.
       if (!found && orphan) drop(run.at(-2));
       orphan = false;
-      if (!found) break;
+      if (!found) {
+        // Nothing is up after the last tap: it worked, and is no mark against its box or control.
+        if (pending) tried.pop();
+        // Remembered for the site's other articles only now that its way on has cleared it.
+        if (layer) s.layers.add(layer);
+        break;
+      }
       const text = found.text.slice(0, 500);
       // The box that was just tapped is still up: it may be on its way out. Look once more
       // before anything is tapped again.
@@ -292,6 +308,8 @@ async function visit(s, v, index, moved = null) {
         await settle(1500);
         continue;
       }
+      pending = false;
+      layer = null;
       // Two boxes with no text are not known to be one box.
       const same = (b) => text !== '' && b.text.slice(0, 80) === text.slice(0, 80);
       // One that was left in place earlier is not judged or tapped again.
@@ -321,10 +339,12 @@ async function visit(s, v, index, moved = null) {
       if (times(ruled)) found = { ...found, rule_button: null, rule_has_reject: null };
       let j = await judge(found, image);
       // A box with no refusal of its own and a way on, put up by a refusal on a consent notice, is
-      // that notice's next screen, whatever else it offers.
+      // that notice's next screen when it sells or the model cannot place it. One the model is
+      // sure is of another kind is a box of its own.
+      let next = false;
       if (entry && !back && taps > 0 && refusing && CONSENT.includes(entry.kind) && j.kind !== entry.kind
-        && j.button == null && j.proceed != null && !j.low.includes('proceed') && text) {
-        s.layers.add(text.slice(0, 80));
+        && (j.kind === 'paywall' || j.low.includes('kind')) && j.button == null && j.proceed != null && !j.low.includes('proceed') && text) {
+        next = true;
         j = { ...j, kind: entry.kind, kind_by: 'rule', kind_confidence: 1, low: j.low.filter((k) => k !== 'kind') };
       }
       // A refusal that put an ad with no way out in the notice's place did not refuse. The reader
@@ -378,7 +398,9 @@ async function visit(s, v, index, moved = null) {
       // A box the model cannot place, or reads as one that sells without being sure of it, still
       // gets the way on it names tried before the walk gives up. Never one the model is sure sells.
       const unplaced = j.kind_by !== 'rule' && (j.low.includes('kind') || (j.kind === 'paywall' && j.kind_confidence < WALL_BOX_SURE));
-      const onward = !accept && refuse == null && unplaced && j.proceed != null && !times(j.proceed) && !j.low.includes('proceed')
+      // So does a box a refusal on a consent notice put up, unless it sells or signs the reader up.
+      const follows = run.length > 1 && run.at(-1) === entry && CONSENT.includes(run.at(-2).kind) && !['paywall', 'newsletter'].includes(j.kind);
+      const onward = !accept && refuse == null && (unplaced || follows) && j.proceed != null && !times(j.proceed) && !j.low.includes('proceed')
         && (!way || (gate && new URL(way).host === new URL(v.url).host));
       // With no other way, the same control gets one more tap: the first can come too early.
       const once = j.button ?? ruled;
@@ -417,6 +439,8 @@ async function visit(s, v, index, moved = null) {
       if (j.low.includes(accept || onward ? 'proceed' : 'button')) low(`blocker_${n}.button`);
       const from = place();
       tried.push(mark(button));
+      pending = true;
+      if (next && accept) layer = text.slice(0, 80);
       fresh = true;
       tapped = text.slice(0, 80);
       refusing = !accept;
@@ -525,9 +549,13 @@ async function visit(s, v, index, moved = null) {
     return;
   }
   // Sent to another address, to a short page that names the status for a page withheld by law:
-  // the site refuses this reader.
-  if (new URL(v.final_url).pathname !== new URL(v.url).pathname
-    && (await page.evaluate(() => { const t = (document.querySelector('main, article, [role="main"]') ?? document.body)?.innerText ?? ''; return t.length < 1000 && /\b451\b/.test(t); }).catch(() => false))) {
+  // the site refuses this reader. An address that still holds the article's own name is the
+  // article, moved, and a number written among other digits is a count.
+  // shortcut: a short article that names 451 at an address that lost the article's name still reads as a refusal; if one turns up, open a second article and see whether it is sent to the same page.
+  const paths = [v.url, v.final_url].map((u) => new URL(u).pathname.toLowerCase());
+  const name = paths[0].split('/').filter(Boolean).at(-1)?.replace(/\.\w+$/, '');
+  if (paths[1] !== paths[0] && !(name && paths[1].includes(name))
+    && (await page.evaluate(() => { const t = (document.querySelector('main, article, [role="main"]') ?? document.body)?.innerText ?? ''; return t.length < 1000 && /(?<![\d.,])451(?![.,]?\d)/.test(t); }).catch(() => false))) {
     v.outcome = 'blocked';
     v.reason = 'http_451';
     return;

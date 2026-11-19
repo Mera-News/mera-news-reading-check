@@ -12,6 +12,7 @@ const WHY = {
   error: 'The check failed.',
   ads_not_served: 'The page was shown fewer ads than it declares.',
   could_not_clear: 'An overlay stayed and no way to close it was found.',
+  timeout: 'The visit ran out of time before this could be measured.',
 };
 
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
