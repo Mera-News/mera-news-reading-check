@@ -112,7 +112,7 @@ const routes = {
   }),
 
   'https://tap-trap.test/story': articlePage({
-    after: `<script>addEventListener('touchstart', () => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(overlay(`<p>Get our morning newsletter</p><button>Sign me up</button>${closeMark}`))}), { once: true });</script>`,
+    after: `<script>addEventListener('click', () => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(overlay(`<p>Get our morning newsletter</p><button>Sign me up</button>${closeMark}`))}), { once: true });</script>`,
   }),
 
   // Marked and positioned like a pop-up, but it lies in the page and scrolls away with it.
@@ -142,6 +142,18 @@ const routes = {
         document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:0;right:0;top:0;height:40vh;background:#abc"></div>');
       });</script>`,
   }),
+
+  // A story of one sentence, and one whose body is a picture.
+  'https://brief.test/story': articlePage({ body: '<p>The council voted on Monday evening to keep the old bridge.</p>', after: '<div style="height:1500px">More from the newsroom</div>' }),
+  'https://picture.test/story': articlePage({
+    body: `<img alt="The vote in numbers" style="display:block;width:100%;height:1400px" src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="35"><rect width="10" height="35" fill="#ccd"/></svg>')}">`,
+  }),
+
+  // The page loads itself again as soon as it has loaded, once.
+  'https://reload.test/story': articlePage({
+    head: `<script>if (!sessionStorage.again) addEventListener('DOMContentLoaded', () => { sessionStorage.again = 1; location.replace('/story?reload=true'); });</script>`,
+  }),
+  'https://reload.test/story?reload=true': articlePage(),
 
   'https://notranslate.test/story': articlePage({ head: '<meta name="google" content="notranslate">' }),
 
@@ -388,8 +400,10 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
   it('takes no points for a compliant consent notice the page held back until the first touch', async () => {
     const { visit, criteria } = await check('first-touch.test');
     assert.equal(visit.outcome, 'read');
-    assert.equal(visit.blockers[0].trigger, 'tap');
+    // The reader's first scroll is a touch, so the notice is met on the way down and its tap counts.
+    assert.equal(visit.blockers[0].trigger, 'scroll');
     assert.equal(visit.blockers[0].compliant_consent, true);
+    assert.equal(visit.taps_to_read, 1);
     assert.equal(visit.body_tap.overlay, false);
     assert.deepEqual(criteria.popups, { score: 100, deductions: [] });
   });
@@ -442,6 +456,32 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.equal(b.taps_to_clear, 1);
     assert.match(b.text, /Support our reporting/);
     assert.equal(visit.taps_to_read, 1);
+  });
+
+  it('reads a story of one sentence to its end', async () => {
+    const { result, visit } = await check('brief.test');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.reason, undefined);
+    assert.equal(visit.headline, 'Council votes to keep the old bridge');
+    assert.equal(visit.paywall.level, 'none');
+    assert.ok(visit.first_screen.at_6s.article > 0);
+    assert.ok(visit.low_confidence.includes('article'));
+    assert.equal(typeof result.scores.overall, 'number');
+  });
+
+  it('ends a story whose body is a picture as read, not as a failure', async () => {
+    const { result, visit } = await check('picture.test');
+    assert.equal(result.status, 'rated');
+    assert.equal(visit.outcome, 'read');
+    assert.ok(visit.shots.some((s) => s.step === 'end'));
+    assert.equal(visit.body_tap, null);
+  });
+
+  it('walks the page again when it loads itself anew under the walk', async () => {
+    const { result, visit } = await check('reload.test');
+    assert.equal(result.status, 'rated');
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.shots.filter((s) => s.step === 'start').length, 1);
   });
 
   it('takes translation points for a page marked notranslate', async () => {

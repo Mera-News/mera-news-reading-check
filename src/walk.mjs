@@ -24,6 +24,9 @@ const WALLS = ['signup', 'lead_in', 'hard'];
 const PROXY_ERROR = /ERR_PROXY_|ERR_TUNNEL_CONNECTION_FAILED/;
 const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource/i;
 
+// The page went to another document while the walk was reading it.
+const MOVED = /navigating and changing the content|interrupted by another navigation|Execution context was destroyed|Cannot find context with specified id|navigated or was closed|[Ff]rame (was|got) detached/;
+
 export class ProxyUnavailable extends Error {}
 class TimedOut extends Error {}
 
@@ -81,7 +84,37 @@ const articleExposed = (page, selector) => page.evaluate((sel) => {
   return false;
 }, selector).catch(() => null);
 
-async function visit(s, v, index) {
+// The article of a page the ruler finds too short to measure (a story of a sentence or two, or
+// one told in pictures): the box the page itself marks as the article, next to its headline.
+const markedArticle = (page) => page.evaluate(() => {
+  const text = (el) => el.textContent.replace(/\s+/g, ' ').trim();
+  const h1 = [...document.querySelectorAll('h1')].find(text);
+  if (!h1) return null;
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const after = (el) => Boolean(h1.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const art = [...document.querySelectorAll('[itemprop="articleBody"]')].find((el) => shown(el) && (el.contains(h1) || after(el)))
+    ?? [...document.querySelectorAll('article')].find((el) => shown(el) && el.contains(h1))
+    ?? [...document.querySelectorAll('main, [role="main"]')].find((el) => shown(el) && el.contains(h1));
+  if (!art) return null;
+  const parts = [];
+  for (let el = art; el !== document.documentElement; el = el.parentElement) {
+    let n = 1;
+    for (let p = el.previousElementSibling; p; p = p.previousElementSibling) if (p.localName === el.localName) n++;
+    parts.unshift(`${el.localName}:nth-of-type(${n})`);
+  }
+  const r = art.getBoundingClientRect();
+  const ps = [...art.querySelectorAll('p')].filter(text);
+  return {
+    selector: ['html', ...parts].join(' > '),
+    box: { top: r.top + scrollY, bottom: r.bottom + scrollY, left: r.left + scrollX, right: r.right + scrollX },
+    headline: text(h1), chars: ps.reduce((n, p) => n + text(p).length, 0), paragraphs: ps.length,
+    lang: art.closest('[lang]')?.getAttribute('lang') || null, marked: true,
+  };
+});
+
+// `moved` is set when the page went to another document under an earlier walk of this visit: the
+// walk starts again on the page as it stands, with the status the first load had.
+async function visit(s, v, index, moved = null) {
   const { page } = s.session;
   const size = page.viewportSize();
   const vh = size.height;
@@ -90,6 +123,8 @@ async function visit(s, v, index) {
   const readTaps = () => v.taps.filter((t) => t.purpose !== 'body_tap').length;
   const closeNewTabs = () => Promise.all(page.context().pages().filter((p) => p !== page).map((p) => p.close().catch(() => {})));
   let article = null;
+  // The marked box stands in only while the ruler has found no article on this page.
+  const locate = async () => (await locateArticle(page)) ?? (article && !article.marked ? null : markedArticle(page));
   // The page that loaded is not the article: a tap that leads elsewhere may be the way to it.
   let gate = false;
   // Where the boxes left in place sit and how big they are: what they show may change.
@@ -127,6 +162,13 @@ async function visit(s, v, index) {
       low: read.low.filter((k) => !settled[k]),
     };
   }
+
+  // One swipe up the middle of the screen. A page that does not move is scrolled by the caller.
+  const touchScroll = (by) => page.context().newCDPSession(page)
+    .then((cdp) => cdp.send('Input.synthesizeScrollGesture', {
+      x: size.width / 2, y: vh * 0.9, yDistance: -by, speed: 2400, preventFling: true, gestureSourceType: 'touch',
+    }).finally(() => cdp.detach()))
+    .catch(() => {});
 
   const place = () => { const u = new URL(page.url()); return u.origin + u.pathname; };
 
@@ -222,7 +264,7 @@ async function visit(s, v, index) {
         await settle(1000);
       }
       image = await shot(`cleared_${n}`, 'After the tap');
-      article = (await locateArticle(page)) ?? article;
+      article = (await locate()) ?? article;
       found = await findBlocker(page, article);
     }
     close(true);
@@ -262,9 +304,9 @@ async function visit(s, v, index) {
 
   // 1. Load.
   const started = Date.now();
-  let response;
+  let response = null;
   try {
-    response = await page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    if (!moved) response = await page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
   } catch (error) {
     if (PROXY_ERROR.test(error.message)) throw new ProxyUnavailable(firstLine(error));
     const net = error.message.match(/net::(ERR_\w+)/)?.[1];
@@ -274,7 +316,7 @@ async function visit(s, v, index) {
     return;
   }
   v.final_url = page.url();
-  v.http_status = response?.status() ?? null;
+  v.http_status = moved ? moved.status : response?.status() ?? null;
   if (v.http_status === 407 && s.proxy) throw new ProxyUnavailable('HTTP 407');
   const challenged = async () => CHALLENGE.test(await page.content());
   if (refused(v.http_status)) {
@@ -291,11 +333,11 @@ async function visit(s, v, index) {
   // 2. The first screen, at 2 s and at 6 s.
   await settle(started + 2000 - Date.now());
   await shot('arrive_2s', 'After 2 seconds');
-  article = await locateArticle(page);
+  article = await locate();
   const at_2s = await screenShare(page, article, await s.ads.boxes(article), await findBlocker(page, article));
   await settle(started + 6000 - Date.now());
   await shot('arrive_6s', 'After 6 seconds');
-  article = await locateArticle(page);
+  article = await locate();
   const at_6s = await screenShare(page, article, await s.ads.boxes(article), await findBlocker(page, article));
   let headline_visible = false;
   if (await looksLikeArticle(page)) {
@@ -325,7 +367,7 @@ async function visit(s, v, index) {
     }
     v.final_url = page.url();
     if (rightsReserved({ html: await page.content() })) s.reserved = true;
-    article = await locateArticle(page);
+    article = await locate();
   }
   v.headline = article?.headline ?? '';
   v.first_screen = { at_2s, at_6s, headline_visible };
@@ -333,8 +375,9 @@ async function visit(s, v, index) {
   // 3. Whatever covers the article at load.
   if (!(await clear('load'))) return stuck();
   // Marked as an article, but no article can be found once the page is clear.
-  article ??= await locateArticle(page);
+  article ??= await locate();
   if (!article) return stuck('error', 'article_not_found');
+  if (article.marked) low('article');
 
   // 4. Scroll to the last paragraph.
   await shot('start', 'Start of the article');
@@ -352,7 +395,7 @@ async function visit(s, v, index) {
     }
     // Scroll positions are whole pixels and boxes are not: allow the one pixel between them.
     if (y + vh >= article.box.bottom - 1) {
-      const now = await locateArticle(page);
+      const now = await locate();
       if (now && now.box.bottom > article.box.bottom + 1) {
         article = now;
         continue;
@@ -369,7 +412,7 @@ async function visit(s, v, index) {
       if (more.purpose === 'next_page') await page.waitForLoadState('domcontentloaded').catch(() => {});
       await settle(1500);
       await closeNewTabs();
-      const next = await locateArticle(page);
+      const next = await locate();
       // A tap that showed no more of the article is the tool's miss, not the page's button.
       if (!next || (more.purpose === 'continue' && next.box.bottom <= article.box.bottom + 1)) break;
       v.taps.push({ step: shotStep, purpose: more.purpose, label: more.label.slice(0, 80), chosen_by: 'rule' });
@@ -387,7 +430,9 @@ async function visit(s, v, index) {
     // The page will not scroll any further and the last paragraph is still below.
     if (y === lastY) return stuck();
     lastY = y;
-    await page.evaluate((by) => scrollBy(0, by), vh * 0.8);
+    // The first scroll is a real touch: some pages hold a notice back until the reader touches them.
+    if (step === 0) await touchScroll(vh * 0.8);
+    if (step > 0 || (await page.evaluate(() => scrollY)) === y) await page.evaluate((by) => scrollBy(0, by), vh * 0.8);
     await settle(400);
     if (!(await clear('scroll'))) return stuck();
   }
@@ -443,7 +488,7 @@ async function visit(s, v, index) {
   await clear('idle');
 
   // 7. measureStructure makes the one resize to 320 px itself.
-  article = (await locateArticle(page)) ?? article;
+  article = (await locate()) ?? article;
   await sideFacts();
   s.translation ??= { facts: await staticChecks(page, article), visit: v, index, lang: article.lang };
   v.structure = await measureStructure(page, article, {
@@ -490,9 +535,17 @@ async function attempt(s, proxy, options) {
 
   for (const [i, url] of found.urls.entries()) {
     if (s.stopped) return null;
-    const v = blank(url);
+    let v = blank(url);
     try {
-      await within(VISIT_MS, visit(s, v, i + 1));
+      await within(VISIT_MS, visit(s, v, i + 1).catch(async (error) => {
+        if (!MOVED.test(error?.message) || s.stopped) throw error;
+        // The page loaded another one under the walk, as a page that reloads itself does. Let that
+        // finish, then walk what the reader is left with, once.
+        await s.session.page.waitForLoadState('load', { timeout: 15_000 }).catch(() => {});
+        const moved = { status: v.http_status };
+        v = blank(url);
+        return visit(s, v, i + 1, moved);
+      }));
       visits.push(v);
     } catch (error) {
       if (error instanceof ProxyUnavailable) throw error;
