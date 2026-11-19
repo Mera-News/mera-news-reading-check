@@ -18,8 +18,8 @@ export async function findBlocker(page, article) {
 
   const main = await scan(top, { points, article: article?.selector ?? null, whole: false });
   if (!main) return null;
-  const covered = [...main.covered];
-  let largest = main.largest;
+  const covered = main.covered;
+  const largest = main.largest;
   const parts = [{ frame: top, x: 0, y: 0, ...main }];
 
   for (const frame of page.frames()) {
@@ -34,19 +34,11 @@ export async function findBlocker(page, article) {
       if (!hits) return null;
       // A frame that sits in an overlay of its parent is overlay through and through.
       const under = (flags) => inside.filter((v, i) => v && flags[i]).length * 2 > hits;
-      const whole = under(main.kept);
-      // In a thin bar of its parent the frame is that bar's content, not an overlay of its own.
-      if (!whole && under(main.covered)) return null;
-      const found = await scan(frame, { points: points.map(([x, y]) => [x - box.x, y - box.y]), article: null, whole });
-      if (!found) return null;
-      let any = whole;
-      if (!whole) {
-        found.covered.forEach((v, i) => {
-          if (v && inside[i]) any = covered[i] = true;
-        });
-        largest = Math.max(largest, found.largest);
-      }
-      return any ? { frame, x: box.x, y: box.y, ...found } : null;
+      // A frame in the page's own flow, or in a thin bar of it, only fills the room the page gave it:
+      // what it shows, however big, covers no text. That room is counted under Ads.
+      if (!under(main.kept)) return null;
+      const found = await scan(frame, { points: points.map(([x, y]) => [x - box.x, y - box.y]), article: null, whole: true });
+      return found ? { frame, x: box.x, y: box.y, ...found } : null;
     })().catch(() => null);
     if (part) parts.push(part);
   }

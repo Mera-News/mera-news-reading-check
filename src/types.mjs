@@ -55,6 +55,7 @@
  * @property {string} text               The overlay's own text, at most 500 characters.
  * @property {'top'|'iframe'} frame
  * @property {boolean|null} has_reject   A way to refuse on this screen. Null when unknown.
+ *                                       Always false for a notice the walk accepted through its accept path.
  * @property {boolean} compliant_consent kind is consent or age_gate, has_reject is true,
  *                                       it carries no promotion and it did not navigate away.
  * @property {number|null} taps_to_clear Null when it was never cleared.
@@ -153,7 +154,9 @@
  * @property {SpeedFacts|null} speed
  * @property {Shot[]} shots
  * @property {string[]} low_confidence          Judgements below the confidence floor, such as "blocker_1.kind",
- *   "paywall.level" or "article" (the article was found from the box the page marks).
+ *   "blocker_1.has_reject" (the model said there was a refusal but the walk took the accept path),
+ *   "paywall.level" or "article" (the article was found from the box the page marks, or from the
+ *   headline's nearest holder of a screen of content when the page marks none).
  */
 
 /**

@@ -88,12 +88,22 @@ function headlineOf(art) {
   );
 }
 
+// A box that lies over the page, not in it: fixed or modal, itself or by an ancestor.
+const lifted = (el) => getComputedStyle(el).position === 'fixed' || el.matches(':modal');
+function overPage(el) {
+  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) if (lifted(n)) return true;
+  return false;
+}
+
 // The reader-mode parse runs on a copy whose elements carry their index, so every paragraph it
 // keeps can be traced back to the live element it came from.
 function ruled() {
   const live = document.querySelectorAll('*');
   const copy = document.cloneNode(true);
-  copy.querySelectorAll('*').forEach((el, i) => el.setAttribute('data-rc', i));
+  const copied = [...copy.querySelectorAll('*')];
+  copied.forEach((el, i) => el.setAttribute('data-rc', i));
+  // What lies over the page is not the article, however much text it holds.
+  live.forEach((el, i) => { if (el !== document.body && lifted(el)) copied[i].remove(); });
   const parsed = new Readability(copy, { serializer: (el) => el }).parse();
   if (!parsed?.content) return null;
 
@@ -120,7 +130,7 @@ function locate() {
     // a page the parser cannot read still has the markup fallbacks below
   }
   const candidates = [byRuler, ...document.querySelectorAll('[itemprop="articleBody"]'), ...document.querySelectorAll('article')];
-  const art = candidates.find((el) => el && chars(paras(el)) >= MIN_CHARS);
+  const art = candidates.find((el) => el && !overPage(el) && chars(paras(el)) >= MIN_CHARS);
   if (!art) return null;
   const ps = paras(art);
   const headline = headlineOf(art);

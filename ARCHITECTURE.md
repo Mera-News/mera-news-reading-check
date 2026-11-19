@@ -91,7 +91,8 @@ export async function looksLikeArticle(page)                 // -> boolean
 // Finds the article on the live page. Uses a reader-mode parse only as a ruler.
 export async function locateArticle(page)
 // -> { selector, box: {top, bottom, left, right}, headline, chars, paragraphs, lang } | null
-//    box is in page coordinates (CSS px).
+//    box is in page coordinates (CSS px). A fixed or modal box, or anything in one, lies over the
+//    page: it is left out of the parse and is never the article, whatever text it holds.
 
 export async function screenShare(page, article, adBoxes, blocker)   // -> ScreenShare
 export async function measureStructure(page, article, walk)          // -> StructureFacts | null
@@ -141,6 +142,9 @@ export async function findBlocker(page, article)
 //      largest: number,                    // share of the screen under the biggest single box, 0 to 1
 //      rule_kind: BlockerKind|null,        // set only when a rule is certain
 //      rule_has_reject: boolean|null,
+//      // A frame is part of it only when the frame lies over the page (it sits in a fixed or modal box
+//      // of its parent). A frame in the page's own flow only fills room the page gave it, however
+//      // big, and is counted under Ads.
 //      buttons: [{ index, label, role, box, frame, href }],   // every visible control in it, all frames;
 //                                          // href: where a link goes, null when it stays in the document
 //                                          // box: { top, bottom, left, right } in the page's viewport
@@ -295,6 +299,8 @@ For each article, in order. A screenshot is taken at every step named in bracket
    the decision model, then the fallback LLM), tap it, record the result [cleared_N]. At most 3
    taps per blocker and 6 per visit. A consent notice with no way to refuse is accepted when the
    model is sure of its kind and of the control, and the control is not a link to another address.
+   Whenever this accept path is taken the blocker is stored with `has_reject: false`, and
+   `blocker_N.has_reject` is added to `low_confidence` when the model had said it was true.
    A box that stays is recorded as not cleared. The outcome is `could_not_clear` when the box locks
    the page or still covers the article at the end, unless a wall was detected, in which case it
    is `wall`. A box that stays but leaves the article readable is only recorded as not cleared. A page that reserves rights is judged
@@ -303,6 +309,13 @@ For each article, in order. A screenshot is taken at every step named in bracket
    of a visit is a touch, since some pages hold a notice back until the reader touches them. Clear any new
    blocker the same way. Tap a "continue reading" button or next-page link [continue_N] and
    count the taps.
+   At the last paragraph the paywall level comes from the page's markup and the measured text when
+   they are certain. Otherwise a wall level from the model is obeyed only when the text read is cut
+   (clipped, covered, or short of the length the markup declares) or short, under 1500 characters.
+   A whole text of 1500 characters or more has level `none` by rule, whatever follows it.
+   When no box is found for the article (no ruler result, no `articleBody`, `article`, `main`), the
+   box is the nearest ancestor of the headline that holds a screen of content and is not the body.
+   The visit then carries `article` in `low_confidence`.
 5. Tap plain body text once [body_tap]. Nothing should open.
 6. Scroll back up quickly and wait until the page is quiet, 10 s at most [linger].
 7. Resize once to 320 px wide and check for sideways scroll (`measureStructure` does it).

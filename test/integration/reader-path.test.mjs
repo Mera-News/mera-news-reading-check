@@ -171,6 +171,19 @@ const routes = {
 
   // A wall with no markup at all: an inline box after the text.
   'https://leadin.test/story': articlePage({ body: paragraphs(3) + subscribeBox }),
+  'https://longread.test/story': articlePage({ body: paragraphs(12) + subscribeBox }),
+  // A short story, and a consent dialog with far more text than it that comes up after 3 s.
+  'https://latedialog.test/story': articlePage({
+    body: paragraphs(1),
+    after: `<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(
+      overlay(`<h2>The publisher asks for your consent</h2><button onclick="document.getElementById('box').remove()">Consent</button> <a href="/settings">Manage options</a>${'<p>Data may be stored on your device and shared with partners for ads, measurement and audience research.</p>'.repeat(8)}`, 'inset:4vh 4vw;overflow:auto'),
+    )}), 3000);</script>`,
+  }),
+  // An article by its markup whose body is a table of pictures, with no article, main or body marking.
+  'https://infographic.test/story': `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta property="og:type" content="article"><title>Bridge</title></head><body style="margin:0"><div><div style="padding:16px"><h1>Council votes to keep the old bridge</h1></div><table style="width:100%">${'<tr><td><img alt="" style="display:block;width:100%;height:420px" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27400%27 height=%27420%27%3E%3Crect width=%27400%27 height=%27420%27 fill=%27%23cde%27/%3E%3C/svg%3E"></td></tr>'.repeat(4)}</table></div></body></html>`,
+  // A tall ad in the article's flow whose creative is fixed inside its own frame.
+  'https://inflow.test/story': articlePage({ body: `${paragraphs(4)}<iframe src="https://adframe.test/ad" style="display:block;width:100%;height:60vh;border:0"></iframe>${paragraphs(8)}` }),
+  'https://adframe.test/ad': '<!doctype html><body style="margin:0;overflow:hidden"><div style="position:fixed;inset:0;background:#dde"><p>Advertisement</p><a href="https://adframe.test/buy">Learn more</a></div></body>',
   'https://footer.test/story': articlePage({ after: '<p>Related stories from the newsroom</p>' }),
   // The same wall on a story too short to measure.
   'https://brief-wall.test/story': `<!doctype html><html lang="en"><head><meta property="og:type" content="article"><title>Bridge</title></head><body><article><h1>Council votes to keep the old bridge</h1><p>one line</p><div><h2>Subscribe to keep reading</h2><a href="/subscribe">Subscribe now</a></div></article></body></html>`,
@@ -540,6 +553,41 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.equal(none.criteria.paywall.score, 100);
   });
 
+  it('reads a long whole article with a subscribe box after it as free, whatever the model says', async () => {
+    const { visit, criteria } = await check('longread.test', { decider: answering({ level: 'lead_in' }) });
+    assert.equal(visit.outcome, 'read');
+    assert.equal(visit.paywall.level, 'none');
+    assert.equal(visit.paywall.level_by, 'rule');
+    assert.equal(criteria.paywall.score, 100);
+  });
+
+  it('finds a consent dialog that comes up after 3 s and never measures it as the article', async () => {
+    const box = (choice) => ({ kind: choice('consent'), has_reject: { type: 'noul', yes: 0.05, confidence: 0.9 }, button: choice('none'), proceed: choice('b0') });
+    const { visit } = await check('latedialog.test', { decider: answering({ box }) });
+    assert.equal(visit.blockers.length, 1);
+    assert.equal(visit.blockers[0].kind, 'consent');
+    assert.equal(visit.blockers[0].cleared, true);
+    assert.equal(visit.blockers[0].has_reject, false);
+    assert.equal(visit.headline, 'Council votes to keep the old bridge');
+    assert.equal(visit.outcome, 'read');
+    const { visit: unjudged } = await check('latedialog.test', { decider: noModel() });
+    assert.notEqual(unjudged.outcome, 'read');
+  });
+
+  it('reads a story told in a table of pictures from the holder of its headline', async () => {
+    const { visit } = await check('infographic.test', { decider: noModel() });
+    assert.equal(visit.outcome, 'read');
+    assert.ok(visit.low_confidence.includes('article'));
+    assert.ok(visit.structure);
+  });
+
+  it('does not record an ad that fills the room the page left for it in the article as a pop-up', async () => {
+    const { visit, criteria } = await check('inflow.test', { decider: noModel() });
+    assert.deepEqual(visit.blockers, []);
+    assert.equal(visit.outcome, 'read');
+    assert.equal(criteria.popups.score, 100);
+  });
+
   it('ends a short story behind a wall as a wall', async () => {
     const { visit } = await check('brief-wall.test', { decider: answering({ level: 'hard' }) });
     assert.equal(visit.outcome, 'wall');
@@ -571,12 +619,14 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.equal(criteria.popups.not_rated, 'could_not_clear');
   });
 
-  it('keeps a refusal the model is sure of but could not point at', async () => {
+  it('records no refusal when the way on is taken, and marks a model that said yes as unsure', async () => {
     const box = (choice) => ({ kind: choice('consent'), has_reject: { type: 'noul', yes: 0.95, confidence: 0.9 }, button: choice('none', 0.5), proceed: choice('b0') });
-    const { visit } = await check('missed.test', { decider: answering({ box }) });
-    assert.equal(visit.blockers[0].has_reject, true);
-    assert.equal(visit.blockers[0].compliant_consent, true);
+    const { visit, criteria } = await check('missed.test', { decider: answering({ box }) });
+    assert.equal(visit.blockers[0].has_reject, false);
+    assert.equal(visit.blockers[0].compliant_consent, false);
+    assert.ok(visit.low_confidence.includes('blocker_1.has_reject'));
     assert.equal(visit.taps[0].label, 'Accept all');
+    assert.ok(criteria.popups.score < 100);
   });
 
   it('sends no text of an article whose paragraphs are not measured', async () => {

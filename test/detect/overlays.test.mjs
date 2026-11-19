@@ -98,11 +98,8 @@ test('an overlay inside an iframe is found with its buttons', async () => {
   assert.equal(b.rule_button, 1);
 });
 
-test('an overlay that fills a frame in the page flow is found', async () => {
-  const b = await open('inflow');
-  assert.ok(b.coverage > 0.3);
-  assert.equal(b.frame, 'iframe');
-  assert.deepEqual(b.buttons.map((x) => x.label), ['Go on']);
+test('a frame in the page flow is not an overlay, however much of it its content fills', async () => {
+  assert.equal(await open('inflow'), null);
 });
 
 test('a scroll-locked page with a centred box is found', async () => {

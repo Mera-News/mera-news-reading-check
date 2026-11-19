@@ -20,6 +20,7 @@ const VISIT_MS = 120_000;
 const SITE_MS = 360_000;
 const MAX_SCROLLS = 80;
 const FULL_SCREENS = 20;
+const WALL_BELOW_CHARS = 1500;
 const WALLS = ['signup', 'lead_in', 'hard'];
 const PROXY_ERROR = /ERR_PROXY_|ERR_TUNNEL_CONNECTION_FAILED/;
 const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource|perfdrive\.com|Radware Block Page|think that you are a bot|confirm you are human/i;
@@ -88,7 +89,8 @@ const articleExposed = (page, selector) => page.evaluate((sel) => {
 
 // The article of a page the ruler finds too short to measure (a story of a sentence or two, or
 // one told in pictures): the box the page itself marks as the article, next to its headline.
-const markedArticle = (page) => page.evaluate(() => {
+// `wide`: a page with no such box has its headline's nearest holder of a screen of content that is not the body.
+const markedArticle = (page, wide = false) => page.evaluate((wide) => {
   const text = (el) => el.textContent.replace(/\s+/g, ' ').trim();
   const h1 = [...document.querySelectorAll('h1')].find(text);
   if (!h1) return null;
@@ -96,7 +98,8 @@ const markedArticle = (page) => page.evaluate(() => {
   const after = (el) => Boolean(h1.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
   const art = [...document.querySelectorAll('[itemprop="articleBody"]')].find((el) => shown(el) && (el.contains(h1) || after(el)))
     ?? [...document.querySelectorAll('article')].find((el) => shown(el) && el.contains(h1))
-    ?? [...document.querySelectorAll('main, [role="main"]')].find((el) => shown(el) && el.contains(h1));
+    ?? [...document.querySelectorAll('main, [role="main"]')].find((el) => shown(el) && el.contains(h1))
+    ?? (wide ? (() => { let el = h1.parentElement; while (el !== document.body && el.getBoundingClientRect().height < innerHeight) el = el.parentElement; return el === document.body ? null : el; })() : null);
   if (!art) return null;
   const parts = [];
   for (let el = art; el !== document.documentElement; el = el.parentElement) {
@@ -112,7 +115,7 @@ const markedArticle = (page) => page.evaluate(() => {
     headline: text(h1), chars: ps.reduce((n, p) => n + text(p).length, 0), paragraphs: ps.length,
     lang: art.closest('[lang]')?.getAttribute('lang') || null, marked: true,
   };
-});
+}, wide);
 
 // `moved` is set when the page went to another document under an earlier walk of this visit: the
 // walk starts again on the page as it stands, with the status the first load had.
@@ -250,12 +253,10 @@ async function visit(s, v, index, moved = null) {
         if (found.top != null) left_up.push({ top: found.top, largest: found.largest });
         return !found.locked;
       }
+      // Taking the way on means no refusal was offered, whatever the model said.
       if (accept) {
-        // A refusal the model is sure exists but could not point at stays on record.
-        if (j.has_reject !== true || j.low.includes('has_reject')) {
-          if (j.has_reject !== false) low(`blocker_${n}.has_reject`);
-          entry.has_reject = false;
-        }
+        if (j.has_reject === true) low(`blocker_${n}.has_reject`);
+        entry.has_reject = false;
       }
       if (j.low.includes(accept ? 'proceed' : 'button')) low(`blocker_${n}.button`);
       const from = place();
@@ -386,7 +387,7 @@ async function visit(s, v, index, moved = null) {
   // 3. Whatever covers the article at load.
   if (!(await clear('load'))) return stuck();
   // Marked as an article, but no article can be found once the page is clear.
-  article ??= await locate();
+  article ??= (await locate()) ?? (await markedArticle(page, true));
   if (!article) return stuck('error', 'article_not_found');
   if (article.marked) low('article');
 
@@ -460,7 +461,9 @@ async function visit(s, v, index, moved = null) {
   // The reader reached the last paragraph. Only text that is covered or clipped can be a wall.
   // Text that is covered, or a block that follows the text, is put to the model.
   const asked = !pw.rule_level && (pw.cut || pw.wall_text !== '');
-  const answered = asked && end.level != null;
+  // Text that is whole and long is not a wall, whatever follows it: the model is heard only on a short read.
+  const whole = !pw.cut && pw.visible_chars >= WALL_BELOW_CHARS;
+  const answered = asked && end.level != null && !whole;
   let level = pw.rule_level ?? (answered ? end.level : pw.cut ? null : 'none');
   // A wall the model is unsure of is not charged to the page.
   if (answered && end.low.includes('level')) {
