@@ -16,8 +16,8 @@ const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 
 const TAPS_PER_BLOCKER = 3;
 const TAPS_PER_VISIT = 6;
-const VISIT_MS = 120_000;
-const SITE_MS = 360_000;
+const VISIT_MS = 240_000;
+const SITE_MS = 780_000;
 const MAX_SCROLLS = 80;
 const FULL_SCREENS = 20;
 const WALL_BELOW_CHARS = 1500;
@@ -64,7 +64,7 @@ async function ask(s, request) {
 
 // On screen, and not underneath something else.
 const headlineVisible = (page, headline) => page.evaluate((wanted) => {
-  const clean = (t) => t.replace(/\s+/g, ' ').trim();
+  const clean = (t) => (t ?? '').replace(/\s+/g, ' ').trim();
   const el = [...document.querySelectorAll('h1, h2, [itemprop="headline"]')].find((e) => clean(e.textContent) === clean(wanted))
     ?? document.querySelector('h1');
   if (!el) return false;

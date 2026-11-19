@@ -68,6 +68,10 @@ const routes = {
     });</script>`,
   }),
   'https://late-again.test/login': challenge('Sign in', '<p>Sign in to start your subscription.</p>'),
+
+  // An article with no title and no headline, only a heading inside the text.
+  'https://untitled.test/story': `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta property="og:type" content="article"></head><body style="margin:0;padding:0 16px;font:18px/1.5 sans-serif"><article><h2>Background</h2>${paragraphs(12)}</article></body></html>`,
 };
 
 const choice = (c, p = 0.9) => ({ type: 'choice', choice: c, probabilities: { [c]: p }, confidence: p });
@@ -127,6 +131,11 @@ describe('how a visit that cannot go on ends', { concurrency: 2 }, () => {
       assert.equal(visit.paywall, null);
       assert.equal(criteria.paywall.not_rated, 'could_not_clear');
     }
+  });
+
+  it('reads an article that has no headline', async () => {
+    const { visit } = await check('untitled.test');
+    assert.equal(visit.outcome, 'read', visit.reason);
   });
 
   it('reports a captcha in place of the article as blocked', async () => {
