@@ -202,3 +202,20 @@ test('a decider with no routing of its own is asked as before', async () => {
   const fake = { backend: 'local', model: 'fake', decide: async () => ({ ok: expected.ok }), fallback: async () => assert.fail('no call') };
   assert.deepEqual(await answer(fake, request), { answers: { ok: expected.ok }, by: { ok: 'decision' }, models: { ok: 'fake' } });
 });
+
+test('a chat key that got no usable answer is put to the decisions endpoint, though the chat endpoint answered another key', async () => {
+  // The model named for `kind` fails while the default chat model answers `ok`.
+  const one = twoEndpoints({ chat: (model, keys) => (model === 'big' ? null : only(keys)) });
+  const a = await answer(createDecider({ ...both, DECISIONS_CHAT_KEYS: 'kind,ok', DECISIONS_CHAT_MODELS: '{"kind":"big"}' }, one.fetchImpl), request);
+  assert.deepEqual(a.by, { kind: 'decision', ok: 'llm', lvl: 'decision' });
+  assert.deepEqual(a.answers.kind, expected.kind);
+  assert.ok(one.calls.some((c) => c.to === 'decisions' && c.keys.join() === 'kind'));
+  // One chat model answers one key and gives no usable answer for the other.
+  const half = twoEndpoints({ chat: () => ({ kind: { answer: 'zz', confidence: 0.9 }, ok: sure.ok }) });
+  const b = await answer(createDecider({ ...both, DECISIONS_CHAT_KEYS: 'kind,ok' }, half.fetchImpl), request);
+  assert.deepEqual(b.by, { kind: 'decision', ok: 'llm', lvl: 'decision' });
+});
+  const c = await answer(createDecider(both, short.fetchImpl), request);
+  assert.deepEqual(c.by, { kind: 'decision', ok: 'decision', lvl: 'llm' });
+  assert.deepEqual(short.calls.map((x) => [x.to, x.keys]), [['decisions', ['kind', 'ok', 'lvl']], ['chat', ['lvl']]]);
+});

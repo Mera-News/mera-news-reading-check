@@ -99,7 +99,7 @@ Two endpoints can answer them. The decisions endpoint (`DECISIONS_URL`, above) r
 | `DECISIONS_CHAT_KEYS` | Question keys, separated by commas, that go to the chat endpoint first. The others go to the decisions endpoint first. |
 | `DECISIONS_CHAT_MODELS` | JSON such as `{"kind":"<model id>"}`: the chat model for a key. A key not named uses `FALLBACK_LLM_MODEL`. |
 
-A request that holds keys for both endpoints is split, sent to both at once and merged. When an endpoint gives no usable answer for its part, that part is put to the other endpoint. With `DECISIONS_CHAT_KEYS` unset, every question goes to the decisions endpoint and the chat endpoint is asked only when that fails. A decisions request is given 15 seconds and a chat request 45.
+A request that holds keys for both endpoints is split, sent to both at once and merged. A chat key that gets no usable answer from its model is put to the decisions endpoint, whatever the chat endpoint answered for the other keys. The other keys are put to the chat endpoint when the decisions endpoint answers none of them. With `DECISIONS_CHAT_KEYS` unset, every question goes to the decisions endpoint and the chat endpoint is asked only when that fails. A decisions request is given 15 seconds and a chat request 45.
 
 The result says who answered: `judged_with.by_key` names the model behind each question key that was asked, or `null` where no model answered.
 

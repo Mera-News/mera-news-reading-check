@@ -217,12 +217,6 @@ export function createDecider(env = process.env, fetchImpl = fetch)
 //      chatKeys: Set<string>,                      // question keys that go to the chat endpoint first
 //      chatModel(key): string|null }               // the chat model for a key
 //
-// Puts one request to both endpoints: chatKeys to the chat endpoint and the rest to the decisions
-// endpoint, at once; a part with no usable answer is put to the other endpoint. A decider with no
-// chatKeys (a test's fake) is asked decide first, then fallback.
-export async function answer(decider, request)
-// -> { answers: Answers|null, by: { [key]: 'decision'|'llm' }, models: { [key]: string|null } }
-//
 // request: { state, questions: { [key]: Question }, images?: string[] }   (System One shape)
 // Question: { type: 'choice', instructions, criteria: { [option]: description } }
 //         | { type: 'noul',   instructions, criteria?: { true?, false? } }
@@ -244,6 +238,13 @@ export async function answer(decider, request)
 //                       a bare answer is taken at confidence 0.6. One request per model, 45 s each.
 //   DECISIONS_CHAT_KEYS    comma-separated question keys that go to the chat endpoint first.
 //   DECISIONS_CHAT_MODELS  JSON { key: model }: the chat model per key, FALLBACK_LLM_MODEL otherwise.
+
+// Puts one request to both endpoints: chatKeys to the chat endpoint and the rest to the decisions
+// endpoint, at once. A chat key with no usable answer is put to the decisions endpoint; the rest
+// are put to the chat endpoint when the decisions endpoint answers none of them. A decider with
+// no chatKeys (a test's fake) is asked decide first, then fallback.
+export async function answer(decider, request)
+// -> { answers: Answers|null, by: { [key]: 'decision'|'llm' }, models: { [key]: string|null } }
 ```
 
 ### `src/questions.mjs`

@@ -63,7 +63,9 @@ const orNull = (answers) => (Object.keys(answers).length ? answers : null);
 
 // Puts one request to a decider's two endpoints. The question keys the decider sends to the chat
 // endpoint first (`chatKeys`) go there and the others to the decisions endpoint, at the same
-// time. A half that comes back with no usable answer is put to the other endpoint.
+// time. A chat key that comes back with no usable answer is put to the decisions endpoint, whatever
+// the chat endpoint answered for the others. The other keys go to the chat endpoint only when the
+// decisions endpoint answered none of them, as they did before there were chat keys.
 // -> { answers | null, by: { key: 'decision'|'llm' }, models: { key: model|null } }, the last two
 // for the keys that were answered.
 export async function answer(decider, request) {
@@ -82,11 +84,12 @@ export async function answer(decider, request) {
     }
     return Boolean(got);
   };
+  const open = (keys) => keys.filter((k) => !(k in answers));
   const all = Object.keys(request.questions);
   const chat = all.filter((k) => decider.chatKeys?.has(k));
   const rest = all.filter((k) => !chat.includes(k));
   await Promise.all([
-    put(chat, 'llm').then((ok) => ok || put(chat, 'decision')),
+    put(chat, 'llm').then(() => put(open(chat), 'decision')),
     put(rest, 'decision').then((ok) => ok || put(rest, 'llm')),
   ]);
   return { answers: orNull(answers), by, models };
