@@ -953,7 +953,7 @@ async function attempt(s, proxy, options) {
     return { status: r.status(), headers: r.headers(), text: await r.text() };
   });
 
-  const found = await findArticles({ site, agent, fetchText, max: options.max ?? 3 });
+  const found = await findArticles({ site, agent, fetchText, max: options.max ?? 2 });
   if (found.status !== 'ok') return { status: found.status, reason: found.reason };
   s.reserved = found.rights_reserved;
 

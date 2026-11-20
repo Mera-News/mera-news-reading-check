@@ -35,7 +35,7 @@ A site the tool could not judge shows the reason and no score. A failure of the 
 
 ```
 --out <dir>              output folder (default: out)
---feed <url>             take the newest article links from a feed
+--feed <url>             take two articles from a feed: the newest, and the newest of a day earlier
 --input <file>           batch mode, one JSON site per line
 --agent <text>           text added to the browser's user agent
 --agent-token <token>    product token used for robots.txt

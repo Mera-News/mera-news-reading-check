@@ -66,9 +66,13 @@ const MEDIA_SEGMENT = /^(videos?|gallery|galleries|photos?|audio|podcasts?)$/i;
 const unlikely = (url, all) => url.pathname.split('/').some((part) => MEDIA_SEGMENT.test(part))
   || (!url.search && all.some((o) => o.url.pathname.startsWith(`${url.pathname.replace(/\/$/, '')}/`) && o.url.pathname.length > url.pathname.length));
 
-// Newest first, and only the site most items link to: a feed is often served from another host.
-// Links that are unlikely to be articles go last, so they are used only when nothing else is left.
-function feedLinks(xml, base) {
+const DAY_MS = 86_400_000;
+
+// Only the site most items link to: a feed is often served from another host. The newest link
+// comes first, then the one that was newest a day earlier, so the two pages are a day apart and
+// rarely share a story. When no such link exists the second newest follows. The rest come newest
+// first. Links that are unlikely to be articles go last, used only when nothing else is left.
+function feedLinks(xml, base, now) {
   let doc;
   try { doc = parser.parse(xml); } catch { return []; }
   const items = [];
@@ -89,13 +93,15 @@ function feedLinks(xml, base) {
   const site = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
   const own = items.filter((i) => i.host === site);
   const last = own.filter((i) => unlikely(i.url, own));
-  return [...new Set([...own.filter((i) => !last.includes(i)), ...last].map((i) => i.url.href))];
+  const likely = own.filter((i) => !last.includes(i));
+  const dayOld = likely.find((i, n) => n > 0 && i.time > 0 && i.time <= now - DAY_MS);
+  return [...new Set([...likely.slice(0, 1), ...(dayOld ? [dayOld] : []), ...likely, ...last].map((i) => i.url.href))];
 }
 
 const refused = (status) => status === 0 || [401, 403, 429].includes(status) || status >= 500;
 const ok = (status) => status >= 200 && status < 300;
 
-export async function findArticles({ site, agent, fetchText, max = 3 }) {
+export async function findArticles({ site, agent, fetchText, max = 2, now = Date.now() }) {
   const robots = new Map();
   const refusal = async (url) => {
     const { origin } = new URL(url);
@@ -116,7 +122,7 @@ export async function findArticles({ site, agent, fetchText, max = 3 }) {
     if (refused(feed.status)) return { status: 'blocked', reason: `http_${feed.status}` };
     if (!ok(feed.status)) return { status: 'no_articles', reason: `feed_http_${feed.status}` };
     headers = feed.headers;
-    links = feedLinks(feed.text, site.feed_url);
+    links = feedLinks(feed.text, site.feed_url, now);
     // A 200 that is not a feed at all is the site answering this visitor with something else.
     if (!links.length && !/<(rss|feed|rdf:RDF)[\s>]/i.test(feed.text)) return { status: 'blocked', reason: 'feed_not_served' };
     if (!links.length) return { status: 'no_articles', reason: 'empty_feed' };

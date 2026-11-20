@@ -395,11 +395,11 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
   });
 
   it('scores a page-locking box with no control as 50 per visit and caps the overall, judged or not', async () => {
-    const paths = ['/story?a', '/story?b', '/story?c'];
+    const paths = ['/story?a', '/story?b'];
     const sure = (kind, p) => (choice) => ({ kind: choice(kind, p), has_reject: { type: 'noul', yes: 0.05, confidence: 0.9 }, button: choice('none'), proceed: choice('none') });
     for (const decider of [answering({ box: sure('newsletter', 0.9) }), answering({ box: sure('newsletter', 0.3) }), noModel()]) {
       const { result, criteria } = await check('lock.test', { paths, decider });
-      assert.deepEqual(result.visits.map((v) => v.outcome), ['could_not_clear', 'could_not_clear', 'could_not_clear']);
+      assert.deepEqual(result.visits.map((v) => v.outcome), ['could_not_clear', 'could_not_clear']);
       assert.deepEqual(criteria.popups, { score: 50, deductions: ['overlay_at_load', 'overlay_many_taps'] });
       assert.equal(criteria.paywall.not_rated, 'could_not_clear');
       assert.equal(result.scores.capped, true);

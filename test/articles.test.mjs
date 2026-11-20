@@ -62,11 +62,24 @@ test('findArticles: RSS gives the newest links of the site the feed links to', a
   const found = await findArticles({ site: { id: 'a', feed_url: 'https://feeds.a.test/rss' }, agent, fetchText });
   assert.deepEqual(found, {
     status: 'ok',
-    urls: ['https://www.a.test/news/new', 'https://www.a.test/news/mid', 'https://www.a.test/news/old'],
+    urls: ['https://www.a.test/news/new', 'https://www.a.test/news/mid'],
     rights_reserved: false,
   });
   assert.ok(calls.includes('https://feeds.a.test/robots.txt'));
   assert.ok(calls.includes('https://www.a.test/robots.txt'));
+});
+
+test('findArticles: the newest article, then the one that was newest a day before', async () => {
+  const at = (h) => new Date(Date.UTC(2026, 10, 10, 12) - h * 3_600_000).toUTCString();
+  const feed = (hours) => `<rss><channel>${hours.map((h) => `<item><link>https://a.test/${h}h</link><pubDate>${at(h)}</pubDate></item>`).join('')}</channel></rss>`;
+  const pick = async (hours) => {
+    const { fetchText } = fake({ '/feed': feed(hours) });
+    return (await findArticles({ site: { id: 'a', feed_url: 'https://a.test/feed' }, agent, fetchText, now: Date.UTC(2026, 10, 10, 12) })).urls;
+  };
+  assert.deepEqual(await pick([2, 5, 30, 50]), ['https://a.test/2h', 'https://a.test/30h']);
+  // The newest is itself more than a day old, or nothing is: the second newest is taken.
+  assert.deepEqual(await pick([26, 40, 60]), ['https://a.test/26h', 'https://a.test/40h']);
+  assert.deepEqual(await pick([1, 2, 3]), ['https://a.test/1h', 'https://a.test/2h']);
 });
 
 test('findArticles: Atom, max, and a reservation in the feed header', async () => {

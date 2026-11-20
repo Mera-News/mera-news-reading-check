@@ -29,7 +29,7 @@ These are reported first because they are what a reader feels. They are not scor
 
 ## The five criteria
 
-Each is scored 0 to 100 per article visit and averaged across the site's visits (up to 3).
+Each is scored 0 to 100 per article visit and averaged across the site's visits (up to 2: the newest article and the one that was newest a day earlier).
 
 ### 1. Pop-ups and overlays (weight 25)
 
