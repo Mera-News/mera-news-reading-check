@@ -17,6 +17,12 @@ const routes = {
   'https://wide.test/story': `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta property="og:type" content="article"><title>Bridge vote</title></head>
     <body style="margin:0;width:980px;font:16px/1.5 sans-serif"><article style="width:600px"><h1>Council votes to keep the old bridge</h1>${paragraphs(14)}</article></body></html>`,
 
+  // A holder that draws no box of its own (display: contents) and still names an overflow, as component frameworks write.
+  'https://boxless.test/story': articlePage({ before: '<div style="display:contents;overflow:hidden">', body: paragraphs(30), after: '</div>' }),
+
+  // The article's own element draws no box: its paragraphs are laid out as its holder's.
+  'https://boxless-article.test/story': articlePage({ body: paragraphs(30) }).replace('<article>', '<article style="display:contents">'),
+
   // The box that cuts the text short is outside the article, and the page ends soon after it.
   'https://cut-outside.test/story': articlePage({
     before: '<div id="clip" style="max-height:700px;overflow:hidden">',
@@ -123,6 +129,18 @@ describe('finding the end of an article nothing covers', { concurrency: 4 }, () 
     const { visit } = await check('wide.test');
     assert.equal(visit.outcome, 'read');
     assert.deepEqual(visit.blockers, []);
+  });
+
+  it('reads an article held in an element that draws no box of its own', async () => {
+    const { result, visit } = await check('boxless.test');
+    assert.deepEqual([result.status, visit.outcome, visit.reason], ['rated', 'read', undefined]);
+    assert.ok(visit.structure.scroll_screens > 3);
+  });
+
+  it('reads an article whose own element draws no box', async () => {
+    const { result, visit } = await check('boxless-article.test');
+    assert.deepEqual([result.status, visit.outcome, visit.reason], ['rated', 'read', undefined]);
+    assert.ok(visit.structure.scroll_screens > 3);
   });
 
   it('taps a continue button when the box that cuts the text is outside the article', async () => {

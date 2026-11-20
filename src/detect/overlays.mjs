@@ -21,6 +21,10 @@ export async function findBlocker(page, article) {
   const covered = main.covered;
   const largest = main.largest;
   const parts = [{ frame: top, x: 0, y: 0, ...main }];
+  // One box must pass the line by itself. A scroll-locked page with a box in the middle blocks
+  // reading however small the box is. Asked before any frame is: a page of many ad frames is
+  // otherwise asked about each of them at every step of the scroll.
+  if (!(largest / points.length > 0.3 || (main.locked && main.centre))) return null;
 
   for (const frame of page.frames()) {
     if (frame === top) continue;
@@ -44,9 +48,6 @@ export async function findBlocker(page, article) {
   }
 
   const coverage = covered.filter(Boolean).length / points.length;
-  // One box must pass the line by itself. A scroll-locked page with a box in the middle blocks
-  // reading however small the box is.
-  if (!(largest / points.length > 0.3 || (main.locked && main.centre))) return null;
 
   const buttons = [];
   const closers = [];

@@ -38,6 +38,19 @@ const routes = {
     after: `<script>document.documentElement.insertAdjacentHTML('beforeend', '<div style="position:absolute;top:870px;left:0;width:100%;height:380px;background:#fff;z-index:99"><button>View ad to continue</button></div>');</script>`,
   }),
 
+  // Each time the reader comes to the end, the page adds another story under the article, in the article's own holder.
+  'https://endless.test/story': articlePage({
+    after: `<script>
+      const art = document.querySelector('article'); let added = 0;
+      addEventListener('scroll', () => {
+        if (added < 200 && scrollY + innerHeight >= art.getBoundingClientRect().bottom + scrollY - 50) {
+          added++;
+          art.insertAdjacentHTML('beforeend', '<h2>Another story ' + added + '</h2>' + ${JSON.stringify(paragraphs(12))});
+        }
+      });
+    </script>`,
+  }),
+
   // A box with nothing in it: no words and no control.
   'https://bare.test/story': articlePage({ head: locked, after: overlay('') }),
 
@@ -162,6 +175,14 @@ describe('how a visit that cannot go on ends', { concurrency: 2 }, () => {
     assert.match(visit.blockers[0].text, /View ad to continue/);
     assert.deepEqual(labels(visit), []);
     assert.ok(criteria.popups.deductions.includes('overlay_many_taps'));
+  });
+
+  it('reads an article to where it first ended when the page keeps adding stories under it', async () => {
+    const { result, visit } = await check('endless.test');
+    assert.deepEqual([result.status, visit.outcome], ['rated', 'read']);
+    assert.ok(visit.low_confidence.includes('article_end'));
+    // The article is twelve paragraphs: a few screens, not the eighty the page would give.
+    assert.ok(visit.structure.scroll_screens < 8, String(visit.structure.scroll_screens));
   });
 
   it('ends as a tool error under a box with no words and no control', async () => {

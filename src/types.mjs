@@ -148,7 +148,10 @@
  *   cleared (`cleared: false`) and the visit is still read.
  * @property {string} [reason]                  For blocked and error. Errors of the walk itself: article_not_found,
  *   page_does_not_scroll, article_out_of_reach, cover_not_identified (the article was covered and
- *   no box was recorded, or only one with no words and no control), article_end_not_found, timeout.
+ *   no box was recorded, or only one with no words and no control), timeout (also after one more
+ *   try at full speed). For blocked: load_timeout is a page that did not arrive, slowed or not.
+ *   article_end_not_found is no longer given: a page that keeps adding to the article is read to
+ *   where the article first ended, with article_end in low_confidence.
  * @property {number|null} taps_to_read         Null unless outcome is read.
  * @property {Tap[]} taps
  * @property {{at_2s: ScreenShare, at_6s: ScreenShare, headline_visible: boolean}|null} first_screen

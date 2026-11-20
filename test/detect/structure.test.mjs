@@ -119,6 +119,13 @@ test('a paginated article gives next_page, and a link to another story does not'
   assert.deepEqual(await findContinue(page, article), { purpose: 'next_page', label: '2', selector: '#two' });
 });
 
+test('a page that replaced the URL constructor still gives next_page', async (t) => {
+  const page = await open(t, shell(`<h1>Harbour plan passes</h1><div id="body">${paras(6)}</div>
+    <nav><a href="/story">1</a> <a id="two" href="/story?page=2">2</a> <a href="/story?page=3">3</a></nav>`, '<script>window.URL = {};</script>'));
+  const article = await locateArticle(page);
+  assert.deepEqual(await findContinue(page, article), { purpose: 'next_page', label: '2', selector: '#two' });
+});
+
 test('a page wider than the screen scrolls sideways', async (t) => {
   const wide = await open(t, shell(`<h1>Harbour plan passes</h1><div id="body">${paras(6)}<table style="width:900px"><tr><td>x</td></tr></table></div>`));
   assert.equal((await measureStructure(wide, await locateArticle(wide), walk)).sideways_scroll, true);

@@ -15,7 +15,13 @@ const rendered = (el) => {
   return r.width > 0 && r.height > 0;
 };
 const pageBox = (el) => {
-  const r = el.getBoundingClientRect();
+  let r = el.getBoundingClientRect();
+  // An element that draws no box of its own is as big as what it holds.
+  if (!r.height) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    r = range.getBoundingClientRect();
+  }
   return { top: r.top + scrollY, bottom: r.bottom + scrollY, left: r.left + scrollX, right: r.right + scrollX };
 };
 const label = (el) => norm(el.innerText || el.getAttribute('aria-label') || el.value || el.title).slice(0, 80);
@@ -212,13 +218,16 @@ function clipOf(art) {
 
 // Where a link leads, with the page number taken out of the address.
 function pageOf(href) {
-  const u = new URL(href, location.href);
+  // An anchor resolves the address: a page can replace the URL constructor with its own.
+  const u = document.createElement('a');
+  u.href = href;
+  const params = new URLSearchParams(u.search);
   let n = 1;
   for (const key of ['page', 'p', 'pg', 'paged']) {
-    const value = u.searchParams.get(key);
+    const value = params.get(key);
     if (/^\d+$/.test(value || '')) {
       n = +value;
-      u.searchParams.delete(key);
+      params.delete(key);
     }
   }
   const path = u.pathname
@@ -227,7 +236,7 @@ function pageOf(href) {
       return '';
     })
     .replace(/\/$/, '');
-  return { base: `${u.origin}${path}?${u.searchParams}`, n, url: u.href.split('#')[0] };
+  return { base: `${u.origin}${path}?${params}`, n, url: u.href.split('#')[0] };
 }
 
 function findContinue(selector) {

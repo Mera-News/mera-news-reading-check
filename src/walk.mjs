@@ -18,7 +18,12 @@ const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 const TAPS_PER_BLOCKER = 3;
 const TAPS_PER_VISIT = 6;
 const VISIT_MS = 240_000;
-const SITE_MS = 780_000;
+const LOAD_MS = 45_000;
+const SPARE_LINKS = 2;
+const ENDLESS_AFTER = 3;
+const GONE = /^http_4(04|10)$/;
+// Two articles, each read at most twice: once slowed, once at full speed.
+const SITE_MS = 1_080_000;
 const MAX_SCROLLS = 80;
 const FULL_SCREENS = 20;
 const WALL_BELOW_CHARS = 1500;
@@ -159,7 +164,10 @@ const reach = (page, article) => (article ? page.evaluate((article) => {
   let { bottom } = article.box;
   let inner = false;
   for (let el = document.querySelector(article.selector)?.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
-    const flow = getComputedStyle(el).overflowY;
+    const style = getComputedStyle(el);
+    // An element that draws no box of its own cuts nothing, whatever overflow it names.
+    if (style.display === 'contents') continue;
+    const flow = style.overflowY;
     if (/hidden|clip/.test(flow)) bottom = Math.min(bottom, el.getBoundingClientRect().bottom + scrollY);
     if (/auto|scroll|overlay/.test(flow) && el.scrollHeight > el.clientHeight + 1) inner = true;
   }
@@ -623,7 +631,7 @@ async function visit(s, v, index, moved = null) {
 
   async function sideFacts() {
     v.ads = await s.ads.facts(article, size);
-    v.speed = { ...(await readSpeed(page)), throttled: true };
+    v.speed = { ...(await readSpeed(page)), throttled: s.throttle };
     v.native_asks = await nativeAsks(page);
   }
 
@@ -665,10 +673,18 @@ async function visit(s, v, index, moved = null) {
   const started = Date.now();
   let response = null;
   try {
-    if (!moved) response = await page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    if (!moved) response = await page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: s.loadMs });
   } catch (error) {
     if (PROXY_ERROR.test(error.message)) throw new ProxyUnavailable(firstLine(error));
     const net = error.message.match(/net::(ERR_\w+)/)?.[1];
+    // The page did not arrive in time. Slowed, that can be the tool's doing: it is tried once
+    // more at full speed. At full speed it is the site that did not answer.
+    if (!net && /Timeout \d+ms exceeded/.test(error.message)) {
+      if (s.throttle) throw new TimedOut();
+      v.outcome = 'blocked';
+      v.reason = 'load_timeout';
+      return;
+    }
     if (!net) throw error;
     v.outcome = 'blocked';
     v.reason = net;
@@ -761,6 +777,9 @@ async function visit(s, v, index, moved = null) {
   let pages = 1;
   let middle = false;
   let lastY = -1;
+  // The end of the article's box the first time the reader came to it, and how often it then moved on.
+  let firstEnd = null;
+  let grown = 0;
   for (let step = 0; ; step++) {
     if (step > MAX_SCROLLS) throw new Error('article_end_not_found');
     const y = await page.evaluate(() => scrollY);
@@ -774,6 +793,16 @@ async function visit(s, v, index, moved = null) {
     if (y + vh >= article.box.bottom - 1) {
       const now = await locate();
       if (now && now.box.bottom > article.box.bottom + 1) {
+        // A page that puts more under the article each time the reader comes to its end is
+        // adding other stories. The article ended where it first did: the reader goes back there.
+        firstEnd ??= article.box.bottom;
+        if (++grown >= ENDLESS_AFTER) {
+          low('article_end');
+          pageEnd = firstEnd;
+          await page.evaluate((to) => scrollTo(0, to), Math.max(0, firstEnd - vh));
+          await settle(400);
+          break;
+        }
         article = now;
         continue;
       }
@@ -920,7 +949,7 @@ async function visit(s, v, index, moved = null) {
 
 async function attempt(s, proxy, options) {
   const { browser, site, agent } = s;
-  Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS, recordDir: options.recordDir ?? null });
+  Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS, loadMs: options.loadMs ?? LOAD_MS, recordDir: options.recordDir ?? null });
   const visits = [];
   s.result.visits = visits;
   s.asked = 0;
@@ -930,7 +959,7 @@ async function attempt(s, proxy, options) {
 
   const open = async () => {
     await s.session?.close().catch(() => {});
-    s.session = await openSession(browser, { agent, proxy });
+    s.session = await openSession(browser, { agent, proxy, throttle: s.throttle });
     if (s.stopped) await s.session.close();
     s.ads = await watchAds(s.session.page);
   };
@@ -953,37 +982,55 @@ async function attempt(s, proxy, options) {
     return { status: r.status(), headers: r.headers(), text: await r.text() };
   });
 
-  const found = await findArticles({ site, agent, fetchText, max: options.max ?? 2 });
+  // Two more links than are read: a feed can still list a page that is gone.
+  const want = options.max ?? 2;
+  const found = await findArticles({ site, agent, fetchText, max: want + SPARE_LINKS });
   if (found.status !== 'ok') return { status: found.status, reason: found.reason };
   s.reserved = found.rights_reserved;
 
   for (const [i, url] of found.urls.entries()) {
     if (s.stopped) return null;
-    let v = blank(url);
-    try {
-      await within(options.visitMs ?? VISIT_MS, visit(s, v, i + 1).catch(async (error) => {
-        if (!MOVED.test(error?.message) || s.stopped) throw error;
-        // The page loaded another one under the walk, as a page that reloads itself does. Let that
-        // finish, then walk what the reader is left with, once.
-        await s.session.page.waitForLoadState('load', { timeout: 15_000 }).catch(() => {});
-        const moved = { status: v.http_status };
-        // The first response's headers stay with the visit: the page the reader is left with has its own.
-        v = blank(url);
-        return visit(s, v, i + 1, moved);
-      }));
-      visits.push(v);
-    } catch (error) {
-      if (error instanceof ProxyUnavailable) throw error;
-      const timedOut = error instanceof TimedOut;
-      // The clock ran out after the article was read to its end, or a wall was met: what was
-      // measured by then stands.
-      if (timedOut && ['read', 'wall'].includes(v.outcome)) visits.push({ ...v, low_confidence: [...v.low_confidence, 'timeout'] });
-      else visits.push({ ...v, outcome: 'error', reason: timedOut ? 'timeout' : firstLine(error), taps_to_read: null });
-      // A page that hangs cannot be used again. The new session starts without the old cookies.
-      if (timedOut) await open();
+    if (visits.length === want) break;
+    const n = visits.length + 1;
+    let v;
+    for (;;) {
+      v = blank(url);
+      const slowed = s.throttle;
+      try {
+        await within(options.visitMs ?? VISIT_MS, visit(s, v, n).catch(async (error) => {
+          if (!MOVED.test(error?.message) || s.stopped) throw error;
+          // The page loaded another one under the walk, as a page that reloads itself does. Let that
+          // finish, then walk what the reader is left with, once.
+          await s.session.page.waitForLoadState('load', { timeout: 15_000 }).catch(() => {});
+          const moved = { status: v.http_status };
+          // The first response's headers stay with the visit: the page the reader is left with has its own.
+          v = blank(url);
+          return visit(s, v, n, moved);
+        }));
+        // The feed still lists a page the site has taken away: the next link is read in its place.
+        if (!(GONE.test(v.reason ?? '') && v.outcome === 'error' && i < found.urls.length - 1)) visits.push(v);
+      } catch (error) {
+        if (error instanceof ProxyUnavailable) throw error;
+        const timedOut = error instanceof TimedOut;
+        const kept = timedOut && ['read', 'wall'].includes(v.outcome);
+        // A page that hangs cannot be used again. The new session starts without the old cookies.
+        // A page too heavy for the slowed CPU is read once more at full speed, and so is the
+        // rest of the site: what is measured does not depend on the slowing, only the speed
+        // readings do, and the record says which they were.
+        if (timedOut) {
+          if (!kept && slowed) s.throttle = false;
+          await open();
+          if (!kept && slowed && !s.stopped) continue;
+        }
+        // The clock ran out after the article was read to its end, or a wall was met: what was
+        // measured by then stands.
+        if (kept) visits.push({ ...v, low_confidence: [...v.low_confidence, 'timeout'] });
+        else visits.push({ ...v, outcome: 'error', reason: timedOut ? 'timeout' : firstLine(error), taps_to_read: null });
+      }
+      break;
     }
     // A site that refused the first article is not asked for more.
-    if (i === 0 && visits[0].outcome === 'blocked') break;
+    if (visits.length === 1 && visits[0].outcome === 'blocked') break;
   }
 
   let translation = null;
@@ -1001,9 +1048,11 @@ async function attempt(s, proxy, options) {
   }
 
   const rated = visits.some((v) => ['read', 'wall', 'could_not_clear'].includes(v.outcome));
+  // Every link the feed gave leads to a page that is gone: there was no article to read.
+  const gone = !rated && visits.every((v) => v.outcome === 'error' && GONE.test(v.reason ?? ''));
   return {
-    status: rated ? 'rated' : visits[0].outcome,
-    ...(!rated && visits[0].reason && { reason: visits[0].reason }),
+    status: rated ? 'rated' : gone ? 'no_articles' : visits[0].outcome,
+    ...(!rated && visits[0].reason && { reason: gone ? `article_${visits[0].reason}` : visits[0].reason }),
     rights_reserved: s.reserved,
     translation,
   };
@@ -1029,6 +1078,8 @@ export async function checkSite({ browser, site, agent, decider, options }) {
   const s = {
     browser, site, agent, decider, result, dir: path.join(options.outDir, fileId(site.id)),
     session: null, ads: null, proxy: null, reserved: false, translation: null, usedLlm: false, stopped: false, asked: 0,
+    // The CPU is slowed to a phone's, until a page proves too heavy to be read that way in time.
+    throttle: true,
     // Boxes met as the next screen of a consent notice, by the start of their text.
     layers: new Set(),
   };

@@ -24,6 +24,12 @@ const routes = {
     after: `<script>addEventListener('scroll', () => { if (scrollY > 1000) window.down = true; if (window.down && scrollY === 0) for (;;); });</script>`,
   }),
 
+  // A feed whose newest link is a page that is gone, and one whose every link is.
+  'https://stale.test/feed': { contentType: 'application/rss+xml', body: `<rss><channel>${['gone', 'one', 'two'].map((n) => `<item><link>https://stale.test/${n}</link></item>`).join('')}</channel></rss>` },
+  'https://stale.test/one': articlePage(),
+  'https://stale.test/two': articlePage(),
+  'https://dead.test/feed': { contentType: 'application/rss+xml', body: '<rss><channel><item><link>https://dead.test/a</link></item><item><link>https://dead.test/b</link></item></channel></rss>' },
+
   // Declared as not free, and cut after three paragraphs by a box that asks for a free account.
   'https://free-account.test/story': articlePage({ head: gated, body: `${paragraphs(3)}<div><h2>Keep reading. It is free.</h2><a href="/join">Create a free account</a></div>` }),
 };
@@ -43,16 +49,33 @@ const region = createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(refusal);
 });
 
+// A page that does not get through the first visit's time: asked the first time, it is not sent.
+let heavyHits = 0;
+const heavy = createServer((req, res) => {
+  heavyHits++;
+  if (heavyHits > 1) res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(articlePage());
+});
+
+// A site that takes the request and never answers it.
+let silentHits = 0;
+const silent = createServer(() => { silentHits++; });
+
 let web;
 let outDir;
 before(async () => {
   web = await openFakeWeb(routes);
   outDir = await mkdtemp(join(tmpdir(), 'rc-outcomes-'));
   await new Promise((resolve) => region.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => heavy.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => silent.listen(0, '127.0.0.1', resolve));
 });
 after(async () => {
   await web?.browser.close();
   region.close();
+  heavy.closeAllConnections();
+  heavy.close();
+  silent.closeAllConnections();
+  silent.close();
 });
 
 async function check(host, { model = decider(), ...options } = {}) {
@@ -81,6 +104,32 @@ describe('what a visit is called', { concurrency: 2 }, () => {
     assert.equal(criteria.structure.score, null);
     // The wait at the top was never finished: what might have come up there is not known.
     assert.deepEqual(criteria.popups, { score: null, not_rated: 'timeout', deductions: [] });
+  });
+
+  it('reads a page again at full speed when the slowed visit runs out of time before the article was read', async () => {
+    const { result, visit } = await check(`http://127.0.0.1:${heavy.address().port}`, { visitMs: 30_000 });
+    assert.equal(heavyHits, 2);
+    assert.deepEqual([result.status, visit.outcome], ['rated', 'read']);
+    assert.equal(result.visits.length, 1);
+    // The record says the CPU was not slowed for the visit that stands.
+    assert.equal(visit.speed.throttled, false);
+  });
+
+  it('reports a site that never answers as blocked, after one more try at full speed', async () => {
+    const { result, visit } = await check(`http://127.0.0.1:${silent.address().port}`, { loadMs: 3000 });
+    assert.equal(silentHits, 2);
+    assert.deepEqual([result.status, result.reason, visit.outcome], ['blocked', 'load_timeout', 'blocked']);
+    assert.equal(score(result).scores, null);
+  });
+
+  it('passes over a feed link to a page that is gone, and says so when every link is', async () => {
+    const run = (host) => checkSite({ browser: web.browser, site: { id: host, feed_url: `https://${host}/feed` }, agent, decider: decider(), options: { outDir, translatePass: false, fetchText: web.fetchText } });
+    const stale = await run('stale.test');
+    assert.equal(stale.status, 'rated');
+    assert.deepEqual(stale.visits.map((v) => [v.url, v.outcome]), [['https://stale.test/one', 'read'], ['https://stale.test/two', 'read']]);
+    const dead = await run('dead.test');
+    assert.deepEqual([dead.status, dead.reason], ['no_articles', 'article_http_404']);
+    assert.equal(score(dead).scores, null);
   });
 
   it('scores a wall the markup declares as a free sign-up when the model is sure its box asks only for that', async () => {
