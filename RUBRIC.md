@@ -205,11 +205,12 @@ blocking overlay took more than one tap to clear or could not be cleared (a box 
   one with no words and no control, reason `cover_not_identified`), is an `error` visit with a
   reason and carries no score.
 - **Speed.** Load time, layout shift and tap response are measured in a slowed-down test browser
-  that may sit behind a proxy. They are reported as diagnostics and never scored.
+  that may sit behind a proxy. They are reported as diagnostics and never scored. A page too heavy
+  to be read in time that way is read once more at full speed, and its result says so.
 - **Not rated.** A site with no result has a reason and no score:
   - `blocked`: the site refused the visit (a 403, a bot challenge or captcha, or robots.txt), served
     something else in place of its feed, or was down.
-  - `no_articles`: no article links could be found.
+  - `no_articles`: no article links could be found, or every link the feed gave led to a page that is gone.
   - `not_an_article`: the page given is a home or section page.
   - `excluded`: the site is on the exclusion list the tool was given.
   - `error`: the tool failed.
