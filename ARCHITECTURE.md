@@ -200,11 +200,23 @@ export async function staticChecks(page, article)
 // -> TranslationFacts without `pass`
 
 export async function translatePass(browser, url, { agent, sourceLang, shot })
+// -> { ran, target, translated, reason, left }
+// Opens Google Translate's page view of the article, directly, never through the proxy. `url` is
+// the visit's opened_url: after the server's redirects, before a script moved the reader.
+// left: true when a script sent the reader out of Google's copy. One target: Hindi for an English
+// page, English for any other. `shot` is an optional file path for a screenshot of the translated
+// page. reason, when it did not run: 'challenge', 'timeout', 'load_failed', 'no_text' or 'http_<code>'.
+
+export async function inPagePass(browser, url, { agent, sourceLang, shot })
 // -> { ran, target, translated, reason }
-// Opens Google Translate's page view of the article, directly, never through the proxy.
-// One target: Hindi for an English page, English for any other. `shot` is an optional file
-// path for a screenshot of the translated page. reason, when it did not run: 'challenge',
-// 'timeout', 'load_failed', 'no_text' or 'http_<code>'.
+// Chrome on Android: loads Google's translate element into the article page (security policy
+// bypassed, as Chrome's own translation is) and picks the target. reason, when it did not run:
+// 'no_translator', 'timeout', 'load_failed' or 'no_text'.
+
+export function appleCheck(sourceLang)
+// -> { source, target, supported }
+// Safari on iPhone: whether Apple's on-device translation covers source and target. supported is
+// null when the language is unknown.
 ```
 
 ### `src/decide.mjs`
@@ -314,7 +326,7 @@ reading-check collect --out <dir>         build results.jsonl and index.html fro
 --proxy <url>            HTTP proxy; may contain {country}       (or READING_CHECK_PROXY)
 --proxy-fallback <url>   proxy for countries not in --proxy-countries   (or READING_CHECK_PROXY_FALLBACK)
 --proxy-countries <a,b>  countries the {country} proxy serves    (or READING_CHECK_PROXY_COUNTRIES)
---no-translate-pass      skip the Google Translate pass
+--no-translate-pass      skip the Google Translate and Chrome translate passes
 --max-age <days>d        batch: skip sites whose result is newer than this
 --limit <n>              batch: at most n sites, never-checked first, then oldest result first
 --exclude <file>         batch: JSON array of ids to skip
@@ -456,6 +468,7 @@ Once per visit, when the article has been read to its end or the walk stops (`wa
 `could_not_clear`), one more shot is saved [full], "Whole page": the whole document, clipped to
 its first 20 screens when it is taller. A failed shot never fails the visit.
 
-Then, once per site, on the first article that was read: the translation checks and the Google
-Translate pass [translated]. A site where no article was read to the end has no translation facts.
+Then, once per site, on the first article that was read: the translation checks, the Google
+Translate website pass [translated], the Chrome on Android pass [translated_in_page] and the
+Safari on iPhone language check. A site where no article was read to the end has no translation facts.
 If the first article is refused, the others are not visited.

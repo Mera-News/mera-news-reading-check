@@ -1,6 +1,6 @@
 # The reading check rubric
 
-Rubric version: 3
+Rubric version: 4
 
 This is how a news article page is judged. It is the single source for every score the tool
 reports. `src/score.mjs` implements exactly what is written here, and a result carries the rubric
@@ -164,11 +164,26 @@ Many readers read news in a language that is not their own. Start at 100 and sub
 | The declared language is not the language of the text | 15 |
 | More than 20% of the article's text is images of text | 30 |
 | Text cannot be selected | 20 |
-| Google Translate could not translate the article | 40 |
+| The Google Translate website could not translate the article | 40 |
+| Chrome on Android could not translate the article | 40 |
+| Safari on iPhone cannot translate the article's language | 40 |
 
-A non-English page is tested into English. An English page is tested into Hindi. If
-the translate pass could not be run at all, nothing is subtracted for it and the report says the
-pass was not run.
+A reader translates a page in one of three ways, and each is checked:
+
+- **The Google Translate website.** The tool gives Google the address the article opened at, after
+  the server's redirects and before any script on the page moved the reader on. A page whose script
+  sends the reader out of Google's copy, back to the untranslated page, was not translated.
+- **Chrome on Android.** Chrome translates the page in place with Google's translate element. The
+  tool loads the same element into the article page, where the reader landed, and asks for the
+  target language.
+- **Safari on iPhone.** Apple translates on the device, between a fixed set of languages. The tool
+  looks the article's language up in Apple's list. A language Apple does not translate costs the
+  points even though the site cannot change it: the reader still cannot read the page. A language
+  the tool cannot tell costs nothing.
+
+A non-English page is tested into English. An English page is tested into Hindi. If a translate
+pass could not be run at all, nothing is subtracted for it and the report says the pass was not
+run.
 
 Anchors: WCAG 2.2, success criteria 3.1.1 (language of page) and 1.4.5 (images of text), and the
 W3C internationalisation guidance on the `translate` attribute.

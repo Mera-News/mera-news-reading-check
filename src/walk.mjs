@@ -8,7 +8,7 @@ import { findBlocker, tapButton } from './detect/overlays.mjs';
 import { readPaywall } from './detect/paywall.mjs';
 import { nativeAsks, openedElsewhere, readSpeed } from './detect/signals.mjs';
 import { afterArticle, bodyTapPoint, findContinue, locateArticle, measureStructure, screenShare } from './detect/structure.mjs';
-import { staticChecks, translatePass } from './detect/translation.mjs';
+import { appleCheck, inPagePass, staticChecks, translatePass } from './detect/translation.mjs';
 import { answer } from './decide.mjs';
 import { fileId } from './ids.mjs';
 import { blockerRequest, endRequest, readBlocker, readEnd } from './questions.mjs';
@@ -58,7 +58,7 @@ function within(ms, work) {
 }
 
 const blank = (url) => ({
-  url, final_url: url, http_status: null, headline: '', outcome: 'error', taps_to_read: null, taps: [],
+  url, final_url: url, opened_url: url, http_status: null, headline: '', outcome: 'error', taps_to_read: null, taps: [],
   first_screen: null, blockers: [], body_tap: null, native_asks: { notification: false, install: false },
   ads: null, paywall: null, structure: null, speed: null, shots: [], low_confidence: [],
 });
@@ -691,6 +691,8 @@ async function visit(s, v, index, moved = null) {
     return;
   }
   v.final_url = page.url();
+  // Where the page opened after the server's redirects, before a script on it moved the reader on.
+  if (!moved) v.opened_url = response?.url() || v.final_url;
   if (!moved) s.headers = response?.headers() ?? null;
   v.http_status = moved ? moved.status : response?.status() ?? null;
   if (v.http_status === 407 && s.proxy) throw new ProxyUnavailable('HTTP 407');
@@ -1036,15 +1038,19 @@ async function attempt(s, proxy, options) {
   let translation = null;
   if (s.translation && !s.stopped) {
     const { facts, visit: read, index, lang } = s.translation;
-    let pass = { ran: false, target: null, translated: null, reason: s.reserved ? 'rights_reserved' : 'skipped' };
+    const sourceLang = facts.lang_detected ?? facts.lang_declared ?? lang;
+    const off = { ran: false, target: null, translated: null, reason: s.reserved ? 'rights_reserved' : 'skipped' };
+    let pass = off;
+    let in_page = off;
     if (options.translatePass !== false && !s.reserved) {
-      const file = `${index}-translated.jpg`;
-      pass = await translatePass(browser, read.final_url, {
-        agent, sourceLang: facts.lang_detected ?? facts.lang_declared ?? lang, shot: path.join(s.dir, file),
-      });
-      if (existsSync(path.join(s.dir, file))) read.shots.push({ step: 'translated', file, label: 'Translated by Google Translate' });
+      const file = (step) => `${index}-${step}.jpg`;
+      pass = await translatePass(browser, read.opened_url, { agent, sourceLang, shot: path.join(s.dir, file('translated')) });
+      in_page = await inPagePass(browser, read.final_url, { agent, sourceLang, shot: path.join(s.dir, file('translated_in_page')) });
+      for (const [step, label] of [['translated', 'Translated by Google Translate'], ['translated_in_page', 'Translated in the page, as Chrome on Android does']]) {
+        if (existsSync(path.join(s.dir, file(step)))) read.shots.push({ step, file: file(step), label });
+      }
     }
-    translation = { ...facts, pass };
+    translation = { ...facts, pass, in_page, apple: appleCheck(sourceLang) };
   }
 
   const rated = visits.some((v) => ['read', 'wall', 'could_not_clear'].includes(v.outcome));

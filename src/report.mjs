@@ -66,7 +66,8 @@ function facts(r, c) {
   const tr = r.translation;
   if (c === 'translation' && tr) {
     const p = tr.pass;
-    out.push(['', [['Marked not to translate', yn(tr.notranslate)], ['Language declared', tr.lang_declared ?? 'none'], ['Language detected', tr.lang_detected ?? 'unknown'], ['They match', yn(tr.lang_matches)], ['Text as images', pct(tr.text_as_image_share)], ['Text selection blocked', yn(tr.selection_blocked)], ['Translate pass', p.ran ? `into ${p.target}: ${p.translated ? 'worked' : 'failed'}` : `not run${p.reason ? ` (${p.reason})` : ''}`]]]);
+    const ran = (x) => !x ? 'not run' : x.ran ? `into ${x.target}: ${x.translated ? 'worked' : x.left ? 'failed, the page left Google' : 'failed'}` : `not run${x.reason ? ` (${x.reason})` : ''}`;
+    out.push(['', [['Marked not to translate', yn(tr.notranslate)], ['Language declared', tr.lang_declared ?? 'none'], ['Language detected', tr.lang_detected ?? 'unknown'], ['They match', yn(tr.lang_matches)], ['Text as images', pct(tr.text_as_image_share)], ['Text selection blocked', yn(tr.selection_blocked)], ['Google Translate website', ran(p)], ['Chrome on Android', ran(tr.in_page)], ['Safari on iPhone', tr.apple ? (tr.apple.supported == null ? 'language unknown' : `${tr.apple.source} into ${tr.apple.target}: ${tr.apple.supported ? 'supported' : 'not supported'}`) : 'not checked']]]);
   }
   return out.map(([t, rows]) => (t ? `<p><strong>${esc(t)}</strong></p>` : '') + dl(rows)).join('');
 }

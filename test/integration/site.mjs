@@ -21,12 +21,13 @@ export const TRANSLATED = { body: articlePage({ body: HINDI }) };
 const html = (entry) => (typeof entry === 'string' ? { body: entry } : entry);
 
 // One Chromium whose every context answers from `routes` (url -> html, or { status, headers, body }).
-// A URL that is not listed gets a 404, and translate.google.com gets routes.translate when set.
+// A URL that is not listed gets a 404, and translate.google.com gets routes.translate when set
+// (an entry, or a function of the URL that returns one).
 export async function openFakeWeb(routes) {
   const real = await chromium.launch();
   const requests = [];
   const lookup = (url) => {
-    if (url.startsWith('https://translate.google.com/')) return routes.translate ?? null;
+    if (url.startsWith('https://translate.google.com/')) return typeof routes.translate === 'function' ? routes.translate(url) : routes.translate ?? null;
     return routes[url.split('#')[0]] ?? null;
   };
   const browser = {

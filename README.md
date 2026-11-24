@@ -42,7 +42,7 @@ A site the tool could not judge shows the reason and no score. A failure of the 
 --proxy <url>            HTTP proxy, may contain {country}
 --proxy-fallback <url>   proxy for countries not in --proxy-countries
 --proxy-countries <a,b>  countries the {country} proxy serves
---no-translate-pass      skip the Google Translate pass
+--no-translate-pass      skip the Google Translate and Chrome translate passes
 --max-age <n>d           batch: skip sites checked more recently than this
 --limit <n>              batch: at most n sites
 --exclude <file>         batch: JSON array of ids to skip

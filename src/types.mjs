@@ -127,7 +127,7 @@
 
 /**
  * @typedef {Object} Shot
- * @property {string} step   'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'cleared_N' | 'start' | 'middle' | 'end' | 'body_tap' | 'linger' | 'translated' | 'full'
+ * @property {string} step   'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'cleared_N' | 'start' | 'middle' | 'end' | 'body_tap' | 'linger' | 'translated' | 'translated_in_page' | 'full'
  * @property {string} file   Path relative to the site's output folder.
  * @property {string} label  Short caption for the report.
  */
@@ -137,6 +137,7 @@
  * @typedef {Object} VisitFacts
  * @property {string} url
  * @property {string} final_url
+ * @property {string} opened_url                 Where the page opened after the server's redirects, before a script moved the reader.
  * @property {number|null} http_status
  * @property {string} headline                  The only article text a result keeps.
  * @property {'read'|'wall'|'could_not_clear'|'blocked'|'not_an_article'|'error'} outcome
@@ -177,7 +178,12 @@
  * @property {boolean|null} lang_matches
  * @property {number} text_as_image_share       0 to 1.
  * @property {boolean} selection_blocked
- * @property {{ran: boolean, target: string|null, translated: boolean|null, reason?: string}} pass
+ * @property {{ran: boolean, target: string|null, translated: boolean|null, reason?: string, left?: boolean}} pass
+ *   The Google Translate website. left: a script on the page sent the reader out of Google's copy.
+ * @property {{ran: boolean, target: string|null, translated: boolean|null, reason?: string}} in_page
+ *   Chrome on Android: Google's translate element in the page itself.
+ * @property {{source: string|null, target: string, supported: boolean|null}} apple
+ *   Safari on iPhone: whether Apple translates the source language into the target.
  */
 
 /**

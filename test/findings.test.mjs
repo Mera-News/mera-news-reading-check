@@ -58,6 +58,7 @@ test('every finding key is listed in FINDING_KEYS and carries exactly the values
     site([st({ article_screens: 2.4, scroll_screens: 5, sideways_scroll: true, sideways_scroll_320: true, body_font_px: 15, contrast_failures: 2, small_targets: 9 })]),
     site([v0], trans({ notranslate: true, lang_declared: null, text_as_image_share: 0.54, selection_blocked: true, pass: { ran: true, target: 'hi', translated: false } })),
     site([v0], trans({ lang_matches: false })),
+    site([v0], trans({ pass: { ran: true, target: 'en', translated: false, left: true }, in_page: { ran: true, target: 'en', translated: false }, apple: { source: 'kn', target: 'en', supported: false } })),
   ];
   const seen = new Set();
   for (const r of scenarios) {
