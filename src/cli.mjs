@@ -34,15 +34,17 @@ const USAGE = `Usage:
   reading-check --feed <feed-url>       check one site from its feed
   reading-check --input sites.jsonl     check many sites, one JSON object per line
   reading-check collect --out <dir>     build results.jsonl and index.html from <dir>/*.json
+  reading-check retranslate --out <dir> run again the translation checks that could not run, such as
+                                        when Google took the machine for a bot, and score again
 Options: --out --agent --agent-token --proxy --proxy-fallback --proxy-countries
          --no-translate-pass --max-age <n>d --limit <n> --exclude <file> --shard <i>/<n> --concurrency <n>`;
 
 class UsageError extends Error {}
 
 async function realDeps() {
-  const [{ openBrowser }, { checkSite }, { createDecider }, { score }, { findings }, { renderReport, renderIndex }] =
+  const [{ openBrowser }, { checkSite, retranslate }, { createDecider }, { score }, { findings }, { renderReport, renderIndex }] =
     await Promise.all(['browser', 'walk', 'decide', 'score', 'findings', 'report'].map((m) => import(`./${m}.mjs`)));
-  return { openBrowser, checkSite, createDecider, score, findings, renderReport, renderIndex };
+  return { openBrowser, checkSite, retranslate, createDecider, score, findings, renderReport, renderIndex };
 }
 
 // The walk throws its own class; matching by name keeps this file free of a static import of it.
@@ -198,6 +200,37 @@ async function runSite(site, ctx) {
   return { result, ...(await writeResult(result, out, d)) };
 }
 
+// After Google takes the machine for a bot it keeps doing so for a while: wait before the next site.
+const CHALLENGE_PAUSE_MS = 120_000;
+
+async function retranslateAll(out, v, env, d, log) {
+  const shardText = v.shard ?? (env.CLOUD_RUN_TASK_INDEX != null && env.CLOUD_RUN_TASK_COUNT != null ? `${env.CLOUD_RUN_TASK_INDEX}/${env.CLOUD_RUN_TASK_COUNT}` : null);
+  const shard = shardText ? parseShard(shardText) : null;
+  const queue = (await readdir(out)).filter((f) => f.endsWith('.json')).sort();
+  const agent = { token: v['agent-token'], suffix: v.agent };
+  const browser = queue.length ? await d.openBrowser() : null;
+  const worker = async () => {
+    while (queue.length) {
+      const result = await readJson(join(out, queue.shift()));
+      if (!result?.id || (shard && shardOf(result.id, shard.n) !== shard.i)) continue;
+      const ran = await d.retranslate({ browser, result, agent, outDir: out });
+      if (!ran.length) continue;
+      const { scores, lead } = d.score(result);
+      Object.assign(result, { scores, lead, findings: scores ? d.findings(result, scores) : [] });
+      await writeResult(result, out, d);
+      const t = result.translation;
+      log(`${result.id}: ${ran.map((k) => `${k} ${t[k].ran ? (t[k].translated ? 'translated' : 'not translated') : t[k].reason}`).join(', ')}`);
+      if (ran.some((k) => t[k].reason === 'challenge')) await new Promise((r) => setTimeout(r, CHALLENGE_PAUSE_MS));
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: posInt(v.concurrency, '--concurrency') }, worker));
+  } finally {
+    await browser?.close();
+  }
+  return 0;
+}
+
 async function collect(out, d, log) {
   const names = (await readdir(out)).filter((f) => f.endsWith('.json')).sort();
   const results = (await Promise.all(names.map((f) => readJson(join(out, f))))).filter((r) => r?.id);
@@ -227,6 +260,7 @@ export async function main(argv, deps, { log = console.log, env = process.env } 
     const d = deps ?? (await realDeps());
     const out = v.out;
     if (positionals[0] === 'collect' && !v.feed && !v.input) return await collect(out, d, log);
+    if (positionals[0] === 'retranslate' && !v.feed && !v.input) return await retranslateAll(out, v, env, d, log);
 
     const agent = { token: v['agent-token'], suffix: v.agent };
     const options = {

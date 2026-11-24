@@ -136,7 +136,9 @@ export async function inPagePass(browser, url, { agent, sourceLang, shot }) {
       document.body.append(holder);
       window.__rcTranslate = () => new window.google.translate.TranslateElement({ pageLanguage: 'auto', autoDisplay: false }, 'rc-translate');
     });
-    await page.addScriptTag({ url: 'https://translate.google.com/translate_a/element.js?cb=__rcTranslate' });
+    // Google refuses its script to a machine it takes for a bot, as it does its page view.
+    const loaded = await page.addScriptTag({ url: 'https://translate.google.com/translate_a/element.js?cb=__rcTranslate' }).then(() => true, () => false);
+    if (!loaded) return fail('challenge');
     // The language list appears empty and fills in a moment later: a choice made before that is lost.
     const ready = await page.waitForFunction(
       (t) => [...(document.querySelector('select.goog-te-combo')?.options ?? [])].some((o) => o.value === t),

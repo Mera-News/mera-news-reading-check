@@ -138,6 +138,14 @@ npm run collect -- --out out
 
 This writes `out/results.jsonl`, one line per site, and `out/index.html`.
 
+Google takes a machine that asks it for many pages for a bot, and the two Google translation checks then record `challenge` and score nothing. Run them again on the folder from fewer machines at once, then collect again:
+
+```
+npm run retranslate -- --out out --concurrency 1
+```
+
+Only checks that did not run for a reason outside the page (a challenge, a failed load, a timeout, or `--no-translate-pass`) run again, and only those sites are scored again. It takes `--shard` like a batch run, and waits two minutes after each challenge.
+
 ## Docker
 
 ```

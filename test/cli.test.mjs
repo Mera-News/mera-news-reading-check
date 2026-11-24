@@ -177,3 +177,29 @@ test('collect builds results.jsonl and index.html', async () => {
   assert.equal(await readFile(join(out, 'index.html'), 'utf8'), '<html>2</html>');
   assert.ok((await readdir(out)).includes('results.jsonl'));
 });
+
+test('retranslate rescores and rewrites only the sites of its shard whose checks ran again', async () => {
+  const out = await tmp();
+  const ids = ['a.com', 'b.com', 'c.com', 'd.com', 'e.com', 'f.com'];
+  const untranslated = { pass: { ran: false, target: 'en', translated: null, reason: 'challenge' } };
+  for (const id of ids) await writeFile(join(out, `${fileId(id)}.json`), JSON.stringify({ id, visits: [], translation: untranslated }));
+  const { deps } = fakes();
+  const seen = [];
+  deps.retranslate = async ({ result }) => {
+    seen.push(result.id);
+    if (result.id === 'b.com') return [];
+    result.translation.pass = { ran: true, target: 'en', translated: true };
+    return ['pass'];
+  };
+  const { code, lines } = await run(['retranslate', '--out', out, '--shard', '1/2'], deps);
+  assert.equal(code, 0);
+  const mine = ids.filter((id) => shardOf(id, 2) === 1);
+  assert.deepEqual(seen.sort(), mine);
+  for (const id of ids) {
+    const r = JSON.parse(await readFile(join(out, `${fileId(id)}.json`), 'utf8'));
+    const rewritten = mine.includes(id) && id !== 'b.com';
+    assert.equal(r.scores?.overall, rewritten ? 80 : undefined, id);
+    assert.equal(existsSync(join(out, fileId(id), 'report.html')), rewritten, id);
+  }
+  assert.ok(lines.every((l) => / pass translated$/.test(l)));
+});

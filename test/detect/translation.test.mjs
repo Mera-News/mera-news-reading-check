@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { staticChecks, translatePass } from '../../src/detect/translation.mjs';
+import { inPagePass, staticChecks, translatePass } from '../../src/detect/translation.mjs';
 
 const english =
   'The city council voted on Tuesday to approve a new budget that raises spending on roads and schools. ' +
@@ -198,4 +198,14 @@ test('translatePass leaves the fragment out of the address it gives Google, whic
   const { seen } = await withGoogle(fake(`<article>${paras}</article>`), () =>
     translatePass(browser, 'https://news.test/story?a=1&#038;b=2', { agent, sourceLang: 'deu' }));
   assert.equal(seen[1].url, 'https://translate.google.com/translate?sl=auto&tl=en&u=https%3A%2F%2Fnews.test%2Fstory%3Fa%3D1%26');
+});
+
+test('inPagePass did not run when Google refuses its translate script', async () => {
+  const { result } = await withGoogle(
+    (route) => (route.request().url().includes('/translate_a/element.js')
+      ? route.fulfill({ status: 429, contentType: 'text/html', body: '<form id="captcha-form"></form>' })
+      : route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body><article>${paras}</article></body></html>` })),
+    () => inPagePass(browser, 'https://news.test/story', { agent, sourceLang: 'deu' }),
+  );
+  assert.deepEqual(result, { ran: false, target: 'en', translated: null, reason: 'challenge' });
 });

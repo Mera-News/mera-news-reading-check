@@ -22,7 +22,7 @@ between modules is declared in `src/types.mjs`. Scoring rules are in `RUBRIC.md`
 ## Modules
 
 ```
-src/cli.mjs            command line: one site, many sites, collect
+src/cli.mjs            command line: one site, many sites, collect, retranslate
 src/walk.mjs           the reader's path for one site
 src/browser.mjs        Chromium, the phone profile, the user agent, the proxy
 src/articles.mjs       robots.txt, rights reservations, feed to article links
@@ -211,7 +211,7 @@ export async function inPagePass(browser, url, { agent, sourceLang, shot })
 // -> { ran, target, translated, reason }
 // Chrome on Android: loads Google's translate element into the article page (security policy
 // bypassed, as Chrome's own translation is) and picks the target. reason, when it did not run:
-// 'no_translator', 'timeout', 'load_failed' or 'no_text'.
+// 'challenge' (Google refused its script), 'no_translator', 'timeout', 'load_failed' or 'no_text'.
 
 export function appleCheck(sourceLang)
 // -> { source, target, supported }
@@ -319,6 +319,9 @@ reading-check <article-url>...            check one site from article URLs
 reading-check --feed <feed-url>           check one site from its feed
 reading-check --input sites.jsonl         check many sites, one JSON SiteInput per line
 reading-check collect --out <dir>         build results.jsonl and index.html from <dir>/*.json
+reading-check retranslate --out <dir>     run again the translation checks that did not run for a reason
+                                          outside the page, score those sites again (takes --shard,
+                                          --concurrency; waits 2 minutes after a challenge)
 
 --out <dir>              output folder (default: out)
 --agent <text>           user agent suffix (default names this tool and links this repository)
@@ -336,7 +339,7 @@ reading-check collect --out <dir>         build results.jsonl and index.html fro
 ```
 
 `main(argv, deps, { log, env })` is exported. `deps` replaces the modules it would import
-(`openBrowser`, `checkSite`, `createDecider`, `score`, `findings`, `renderReport`, `renderIndex`),
+(`openBrowser`, `checkSite`, `retranslate`, `createDecider`, `score`, `findings`, `renderReport`, `renderIndex`),
 which is how the tests point it at synthetic pages. Exit code 1 means a single site was not rated.
 
 Batch mode writes one `<out>/<id>.json` and one `<out>/<id>/` folder of screenshots per site, and

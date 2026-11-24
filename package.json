@@ -13,6 +13,7 @@
   "scripts": {
     "check": "node src/cli.mjs",
     "collect": "node src/cli.mjs collect",
+    "retranslate": "node src/cli.mjs retranslate",
     "test": "node --test",
     "postinstall": "playwright install chromium",
     "update-lists": "node scripts/update-lists.mjs"

@@ -1040,17 +1040,10 @@ async function attempt(s, proxy, options) {
     const { facts, visit: read, index, lang } = s.translation;
     const sourceLang = facts.lang_detected ?? facts.lang_declared ?? lang;
     const off = { ran: false, target: null, translated: null, reason: s.reserved ? 'rights_reserved' : 'skipped' };
-    let pass = off;
-    let in_page = off;
+    translation = { ...facts, pass: off, in_page: off, apple: appleCheck(sourceLang) };
     if (options.translatePass !== false && !s.reserved) {
-      const file = (step) => `${index}-${step}.jpg`;
-      pass = await translatePass(browser, read.opened_url, { agent, sourceLang, shot: path.join(s.dir, file('translated')) });
-      in_page = await inPagePass(browser, read.final_url, { agent, sourceLang, shot: path.join(s.dir, file('translated_in_page')) });
-      for (const [step, label] of [['translated', 'Translated by Google Translate'], ['translated_in_page', 'Translated in the page, as Chrome on Android does']]) {
-        if (existsSync(path.join(s.dir, file(step)))) read.shots.push({ step, file: file(step), label });
-      }
+      await runPasses(browser, { translation, read, index, dir: s.dir, agent, sourceLang, which: ['pass', 'in_page'] });
     }
-    translation = { ...facts, pass, in_page, apple: appleCheck(sourceLang) };
   }
 
   const rated = visits.some((v) => ['read', 'wall', 'could_not_clear'].includes(v.outcome));
@@ -1062,6 +1055,37 @@ async function attempt(s, proxy, options) {
     rights_reserved: s.reserved,
     translation,
   };
+}
+
+const PASSES = {
+  pass: { run: translatePass, at: (read) => read.opened_url ?? read.final_url, step: 'translated', label: 'Translated by Google Translate' },
+  in_page: { run: inPagePass, at: (read) => read.final_url, step: 'translated_in_page', label: 'Translated in the page, as Chrome on Android does' },
+};
+
+// Runs the translation checks `which` names into `translation`, and adds their screenshots to the visit.
+async function runPasses(browser, { translation, read, index, dir, agent, sourceLang, which }) {
+  for (const key of which) {
+    const { run, at, step, label } = PASSES[key];
+    const file = `${index}-${step}.jpg`;
+    translation[key] = await run(browser, at(read), { agent, sourceLang, shot: path.join(dir, file) });
+    if (existsSync(path.join(dir, file)) && !read.shots.some((s) => s.step === step)) read.shots.push({ step, file, label });
+  }
+}
+
+// Reasons a translation check did not run that say nothing about the page, so it is worth running again.
+const AGAIN = new Set(['challenge', 'load_failed', 'timeout', 'skipped']);
+
+// Runs again, on a stored result, the translation checks that did not run for such a reason, such as
+// Google taking the machine for a bot. Returns the checks it ran; the caller scores the result again.
+export async function retranslate({ browser, result, agent, outDir }) {
+  const t = result.translation;
+  const which = t && !result.rights_reserved ? Object.keys(PASSES).filter((k) => AGAIN.has(t[k]?.reason)) : [];
+  // The translation facts are read on the first visit that reached its structure step.
+  const read = result.visits.find((v) => v.structure);
+  if (!which.length || !read) return [];
+  const index = read.shots[0]?.file.split('-')[0] ?? result.visits.indexOf(read) + 1;
+  await runPasses(browser, { translation: t, read, index, dir: path.join(outDir, fileId(result.id)), agent, sourceLang: t.apple?.source, which });
+  return which;
 }
 
 export async function checkSite({ browser, site, agent, decider, options }) {

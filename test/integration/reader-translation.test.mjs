@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkSite } from '../../src/walk.mjs';
+import { checkSite, retranslate } from '../../src/walk.mjs';
 import { score } from '../../src/score.mjs';
 import { HINDI, articlePage, openFakeWeb } from './site.mjs';
 
@@ -69,7 +69,7 @@ const decider = {
 async function check(host) {
   const site = { id: host, urls: [`https://${host}/story`] };
   const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, translatePass: true, fetchText: web.fetchText } });
-  return { t: result.translation, criteria: score(result).scores?.criteria };
+  return { t: result.translation, criteria: score(result).scores?.criteria, result };
 }
 
 describe('the three ways a reader translates', { concurrency: 3 }, () => {
@@ -99,5 +99,27 @@ describe('the three ways a reader translates', { concurrency: 3 }, () => {
     const { t, criteria } = await check('kannada.test');
     assert.deepEqual(t.apple, { source: 'kn', target: 'en', supported: false });
     assert.ok(criteria.translation.deductions.includes('iphone_unsupported'));
+  });
+});
+
+describe('running the translation checks again', () => {
+  it('runs only the checks that did not run, and keeps one screenshot of each', async () => {
+    const { result } = await check('plain.test');
+    const challenged = { ran: false, target: 'hi', translated: null, reason: 'challenge' };
+    result.translation.pass = { ...challenged };
+    result.translation.in_page = { ...challenged, reason: 'load_failed' };
+    assert.deepEqual(await retranslate({ browser: web.browser, result, agent, outDir }), ['pass', 'in_page']);
+    assert.deepEqual(result.translation.pass, { ran: true, target: 'hi', translated: true });
+    assert.deepEqual(result.translation.in_page, { ran: true, target: 'hi', translated: true });
+    const steps = result.visits.flatMap((v) => v.shots.map((s) => s.step)).filter((s) => s.startsWith('translated'));
+    assert.deepEqual(steps.sort(), ['translated', 'translated_in_page']);
+  });
+
+  it('leaves a check that ran, or a site that reserves its rights, alone', async () => {
+    const { result } = await check('stuck.test');
+    assert.deepEqual(await retranslate({ browser: web.browser, result, agent, outDir }), []);
+    result.translation.pass = { ran: false, target: 'hi', translated: null, reason: 'challenge' };
+    result.rights_reserved = true;
+    assert.deepEqual(await retranslate({ browser: web.browser, result, agent, outDir }), []);
   });
 });
