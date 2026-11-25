@@ -199,6 +199,8 @@ test('retranslate rescores and rewrites only the sites of its shard whose checks
     const r = JSON.parse(await readFile(join(out, `${fileId(id)}.json`), 'utf8'));
     const rewritten = mine.includes(id) && id !== 'b.com';
     assert.equal(r.scores?.overall, rewritten ? 80 : undefined, id);
+    // A store that keeps the newest result by its time must see the rewritten one as newer.
+    assert.equal(r.checked_at === undefined, !rewritten, id);
     assert.equal(existsSync(join(out, fileId(id), 'report.html')), rewritten, id);
   }
   assert.ok(lines.every((l) => / pass translated$/.test(l)));

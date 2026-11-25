@@ -217,7 +217,7 @@
  * @property {string} id
  * @property {SiteInput} input
  * @property {string} tool_version
- * @property {string} checked_at                ISO 8601.
+ * @property {string} checked_at                ISO 8601. When the result was last written: the check, or a retranslate.
  * @property {'rated'|'blocked'|'no_articles'|'not_an_article'|'excluded'|'error'} status
  * @property {string} [reason]
  * @property {Egress} egress

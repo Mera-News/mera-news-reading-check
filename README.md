@@ -144,7 +144,7 @@ Google takes a machine that asks it for many pages for a bot, and the two Google
 npm run retranslate -- --out out --concurrency 1
 ```
 
-Only checks that did not run for a reason outside the page (a challenge, a failed load, a timeout, or `--no-translate-pass`) run again, and only those sites are scored again. It takes `--shard` like a batch run. Each check gives up after 40 seconds at most.
+Only checks that did not run for a reason outside the page (a challenge, a failed load, a timeout, or `--no-translate-pass`) run again, and only those sites are scored again, with `checked_at` set to the time of the rerun. It takes `--shard` like a batch run. Each check gives up after 40 seconds at most.
 
 ## Docker
 

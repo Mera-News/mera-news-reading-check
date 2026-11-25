@@ -213,7 +213,8 @@ async function retranslateAll(out, v, env, d, log) {
       const ran = await d.retranslate({ browser, result, agent, outDir: out });
       if (!ran.length) continue;
       const { scores, lead } = d.score(result);
-      Object.assign(result, { scores, lead, findings: scores ? d.findings(result, scores) : [] });
+      // The result changed now: a store that keeps the newest result by its time must take it.
+      Object.assign(result, { checked_at: new Date().toISOString(), scores, lead, findings: scores ? d.findings(result, scores) : [] });
       await writeResult(result, out, d);
       const t = result.translation;
       log(`${result.id}: ${ran.map((k) => `${k} ${t[k].ran ? (t[k].translated ? 'translated' : 'not translated') : t[k].reason}`).join(', ')}`);
