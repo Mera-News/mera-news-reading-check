@@ -86,6 +86,18 @@ async function phone(browser, agent, extra = {}) {
 
 const GOOGLE = /(^|\.)translate\.goog$|^translate\.google\.com$/;
 
+// Some calls have no time limit of their own: a script tag whose request is never answered, or a
+// page that stops answering. Closing the context at `ms` ends whatever is still waiting.
+function hardLimit(context, ms) {
+  const state = { hit: false };
+  const timer = setTimeout(() => {
+    state.hit = true;
+    context.close().catch(() => {});
+  }, ms);
+  state.clear = () => clearTimeout(timer);
+  return state;
+}
+
 // Opens Google Translate's page view of the article, directly, never through the proxy.
 // `url` is the address the article opened at, before any script on it moved the reader: a reader
 // gives Google the link, and Google refuses a link that redirects to another site.
@@ -95,6 +107,7 @@ export async function translatePass(browser, url, { agent, sourceLang, shot }) {
   const fail = (reason) => ({ ran: false, target, translated: null, reason });
   const context = await phone(browser, agent);
   const deadline = Date.now() + 20_000;
+  const limit = hardLimit(context, 30_000);
   try {
     const page = await context.newPage();
     const response = await page.goto(
@@ -110,9 +123,10 @@ export async function translatePass(browser, url, { agent, sourceLang, shot }) {
     if (result.ran && !result.translated && !GOOGLE.test(new URL(page.url()).hostname)) result.left = true;
     return result;
   } catch (error) {
-    return fail(error.name === 'TimeoutError' ? 'timeout' : 'load_failed');
+    return fail(limit.hit || error.name === 'TimeoutError' ? 'timeout' : 'load_failed');
   } finally {
-    await context.close();
+    limit.clear();
+    await context.close().catch(() => {});
   }
 }
 
@@ -124,6 +138,7 @@ export async function inPagePass(browser, url, { agent, sourceLang, shot }) {
   // Chrome's own translation is not held back by the page's security policy, so neither is this.
   const context = await phone(browser, agent, { bypassCSP: true });
   const deadline = Date.now() + 30_000;
+  const limit = hardLimit(context, 40_000);
   try {
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'load', timeout: 20_000 });
@@ -138,6 +153,7 @@ export async function inPagePass(browser, url, { agent, sourceLang, shot }) {
     });
     // Google refuses its script to a machine it takes for a bot, as it does its page view.
     const loaded = await page.addScriptTag({ url: 'https://translate.google.com/translate_a/element.js?cb=__rcTranslate' }).then(() => true, () => false);
+    if (limit.hit) return fail('timeout');
     if (!loaded) return fail('challenge');
     // The language list appears empty and fills in a moment later: a choice made before that is lost.
     const ready = await page.waitForFunction(
@@ -154,8 +170,9 @@ export async function inPagePass(browser, url, { agent, sourceLang, shot }) {
     await page.waitForSelector('html.translated-ltr, html.translated-rtl', { state: 'attached', timeout: 10_000 }).catch(() => {});
     return await settle(page, target, deadline, shot, fail);
   } catch (error) {
-    return fail(error.name === 'TimeoutError' ? 'timeout' : 'load_failed');
+    return fail(limit.hit || error.name === 'TimeoutError' ? 'timeout' : 'load_failed');
   } finally {
-    await context.close();
+    limit.clear();
+    await context.close().catch(() => {});
   }
 }

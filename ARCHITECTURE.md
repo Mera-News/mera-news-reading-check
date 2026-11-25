@@ -321,7 +321,7 @@ reading-check --input sites.jsonl         check many sites, one JSON SiteInput p
 reading-check collect --out <dir>         build results.jsonl and index.html from <dir>/*.json
 reading-check retranslate --out <dir>     run again the translation checks that did not run for a reason
                                           outside the page, score those sites again (takes --shard,
-                                          --concurrency; waits 2 minutes after a challenge)
+                                          --concurrency)
 
 --out <dir>              output folder (default: out)
 --agent <text>           user agent suffix (default names this tool and links this repository)

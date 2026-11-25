@@ -200,9 +200,6 @@ async function runSite(site, ctx) {
   return { result, ...(await writeResult(result, out, d)) };
 }
 
-// After Google takes the machine for a bot it keeps doing so for a while: wait before the next site.
-const CHALLENGE_PAUSE_MS = 120_000;
-
 async function retranslateAll(out, v, env, d, log) {
   const shardText = v.shard ?? (env.CLOUD_RUN_TASK_INDEX != null && env.CLOUD_RUN_TASK_COUNT != null ? `${env.CLOUD_RUN_TASK_INDEX}/${env.CLOUD_RUN_TASK_COUNT}` : null);
   const shard = shardText ? parseShard(shardText) : null;
@@ -220,7 +217,6 @@ async function retranslateAll(out, v, env, d, log) {
       await writeResult(result, out, d);
       const t = result.translation;
       log(`${result.id}: ${ran.map((k) => `${k} ${t[k].ran ? (t[k].translated ? 'translated' : 'not translated') : t[k].reason}`).join(', ')}`);
-      if (ran.some((k) => t[k].reason === 'challenge')) await new Promise((r) => setTimeout(r, CHALLENGE_PAUSE_MS));
     }
   };
   try {

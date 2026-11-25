@@ -209,3 +209,16 @@ test('inPagePass did not run when Google refuses its translate script', async ()
   );
   assert.deepEqual(result, { ran: false, target: 'en', translated: null, reason: 'challenge' });
 });
+
+test('inPagePass gives up at its time limit when Google never answers for its script', async () => {
+  const started = Date.now();
+  const { result } = await withGoogle(
+    // The request is left hanging: no answer ever comes.
+    (route) => (route.request().url().includes('/translate_a/element.js')
+      ? undefined
+      : route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body><article>${paras}</article></body></html>` })),
+    () => inPagePass(browser, 'https://news.test/story', { agent, sourceLang: 'deu' }),
+  );
+  assert.deepEqual(result, { ran: false, target: 'en', translated: null, reason: 'timeout' });
+  assert.ok(Date.now() - started < 60_000);
+});
