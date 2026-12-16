@@ -111,7 +111,7 @@ after(() => web?.browser.close());
 
 async function check(host, options = {}) {
   const site = { id: host, urls: [`https://${host}/story`] };
-  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, translatePass: false, fetchText: web.fetchText, ...options } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, fetchText: web.fetchText, ...options } });
   const { scores } = score(result);
   return { result, visit: result.visits[0], scores };
 }

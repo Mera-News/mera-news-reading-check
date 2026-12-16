@@ -11,12 +11,11 @@ import { score } from '../../src/score.mjs';
 import { findings } from '../../src/findings.mjs';
 import { renderReport, renderIndex } from '../../src/report.mjs';
 import { fileId, shardOf } from '../../src/ids.mjs';
-import { SECRET, TRANSLATED, articlePage, openFakeWeb } from './site.mjs';
+import { SECRET, articlePage, openFakeWeb } from './site.mjs';
 
 const IDS = ['north.test', 'south.test', 'east.test', 'west.test'];
 
 const routes = {
-  translate: TRANSLATED,
   'https://feed.test/rss': {
     contentType: 'application/rss+xml',
     body: '<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title><item><title>Bridge</title><link>https://feed.test/story</link><pubDate>Mon, 16 Nov 2026 10:00:00 GMT</pubDate></item></channel></rss>',
@@ -85,7 +84,7 @@ test('two shards side by side check each site once, and collect builds one index
   const input = join(out, 'sites.jsonl');
   await writeFile(input, IDS.map((id) => JSON.stringify({ id, urls: [`https://${id}/story`] })).join('\n') + '\n');
   checked.length = 0;
-  const shard = (i) => run(['--out', out, '--input', input, '--no-translate-pass'], { CLOUD_RUN_TASK_COUNT: '2', CLOUD_RUN_TASK_INDEX: String(i) });
+  const shard = (i) => run(['--out', out, '--input', input], { CLOUD_RUN_TASK_COUNT: '2', CLOUD_RUN_TASK_INDEX: String(i) });
   const runs = await Promise.all([shard(0), shard(1)]);
   for (const r of runs) assert.equal(r.code, 0, r.lines.join('\n'));
   assert.deepEqual([...checked].sort(), [...IDS].sort());

@@ -22,7 +22,7 @@ between modules is declared in `src/types.mjs`. Scoring rules are in `RUBRIC.md`
 ## Modules
 
 ```
-src/cli.mjs            command line: one site, many sites, collect, retranslate
+src/cli.mjs            command line: one site, many sites, collect, rescore
 src/walk.mjs           the reader's path for one site
 src/browser.mjs        Chromium, the phone profile, the user agent, the proxy
 src/articles.mjs       robots.txt, rights reservations, feed to article links
@@ -197,26 +197,9 @@ export async function readPaywall(page, article)
 
 ```js
 export async function staticChecks(page, article)
-// -> TranslationFacts without `pass`
-
-export async function translatePass(browser, url, { agent, sourceLang, shot })
-// -> { ran, target, translated, reason, left }
-// Opens Google Translate's page view of the article, directly, never through the proxy. `url` is
-// the visit's opened_url: after the server's redirects, before a script moved the reader.
-// left: true when a script sent the reader out of Google's copy. One target: Hindi for an English
-// page, English for any other. `shot` is an optional file path for a screenshot of the translated
-// page. reason, when it did not run: 'challenge', 'timeout', 'load_failed', 'no_text' or 'http_<code>'.
-
-export async function inPagePass(browser, url, { agent, sourceLang, shot })
-// -> { ran, target, translated, reason }
-// Chrome on Android: loads Google's translate element into the article page (security policy
-// bypassed, as Chrome's own translation is) and picks the target. reason, when it did not run:
-// 'challenge' (Google refused its script), 'no_translator', 'timeout', 'load_failed' or 'no_text'.
-
-export function appleCheck(sourceLang)
-// -> { source, target, supported }
-// Safari on iPhone: whether Apple's on-device translation covers source and target. supported is
-// null when the language is unknown.
+// -> TranslationFacts: whether the article's text and its language can be read from the page.
+// `notranslate` follows what a text reader in the page skips: `translate="no"` or `.notranslate`
+// on the article or an ancestor. Google's meta tag is not read.
 ```
 
 ### `src/decide.mjs`
@@ -284,7 +267,7 @@ export function readEnd(answers)
 ```js
 export async function checkSite({ browser, site, agent, decider, options })
 // -> SiteResult with lead, scores and findings left null/empty; the caller fills them.
-// options: { outDir, proxy, proxyFallback, proxyCountries, translatePass = true, max = 3,
+// options: { outDir, proxy, proxyFallback, proxyCountries, max = 3,
 //            fetchText, recordDir }
 // recordDir (DECISIONS_RECORD): when set, every request put to a model is written there as
 // <site>-<visit>-<n>-<step>.json: { site, visit, step, questions, state, answers, by, by_key,
@@ -300,7 +283,7 @@ export class ProxyUnavailable extends Error {}
 ### `src/score.mjs`, `src/findings.mjs`, `src/report.mjs`
 
 ```js
-export const RUBRIC_VERSION = 3;
+export const RUBRIC_VERSION = 5;
 export function score(result)                 // -> { scores: Scores, lead: Lead }
 export function lost(result)                  // -> [{ criterion, key, points }], used by findings
 export function findings(result, scores)      // -> Finding[]: { criterion, key, text, values, guide }
@@ -319,9 +302,8 @@ reading-check <article-url>...            check one site from article URLs
 reading-check --feed <feed-url>           check one site from its feed
 reading-check --input sites.jsonl         check many sites, one JSON SiteInput per line
 reading-check collect --out <dir>         build results.jsonl and index.html from <dir>/*.json
-reading-check retranslate --out <dir>     run again the translation checks that did not run for a reason
-                                          outside the page, score those sites again (takes --shard,
-                                          --concurrency)
+reading-check rescore --out <dir>         score the scored results from an earlier rubric version again,
+                                          with no visit
 
 --out <dir>              output folder (default: out)
 --agent <text>           user agent suffix (default names this tool and links this repository)
@@ -329,7 +311,6 @@ reading-check retranslate --out <dir>     run again the translation checks that 
 --proxy <url>            HTTP proxy; may contain {country}       (or READING_CHECK_PROXY)
 --proxy-fallback <url>   proxy for countries not in --proxy-countries   (or READING_CHECK_PROXY_FALLBACK)
 --proxy-countries <a,b>  countries the {country} proxy serves    (or READING_CHECK_PROXY_COUNTRIES)
---no-translate-pass      skip the Google Translate and Chrome translate passes
 --max-age <days>d        batch: skip sites whose result is newer than this
 --limit <n>              batch: at most n sites, never-checked first, then oldest result first
 --exclude <file>         batch: JSON array of ids to skip
@@ -339,7 +320,7 @@ reading-check retranslate --out <dir>     run again the translation checks that 
 ```
 
 `main(argv, deps, { log, env })` is exported. `deps` replaces the modules it would import
-(`openBrowser`, `checkSite`, `retranslate`, `createDecider`, `score`, `findings`, `renderReport`, `renderIndex`),
+(`openBrowser`, `checkSite`, `createDecider`, `score`, `RUBRIC_VERSION`, `findings`, `renderReport`, `renderIndex`),
 which is how the tests point it at synthetic pages. Exit code 1 means a single site was not rated.
 
 Batch mode writes one `<out>/<id>.json` and one `<out>/<id>/` folder of screenshots per site, and
@@ -471,7 +452,6 @@ Once per visit, when the article has been read to its end or the walk stops (`wa
 `could_not_clear`), one more shot is saved [full], "Whole page": the whole document, clipped to
 its first 20 screens when it is taller. A failed shot never fails the visit.
 
-Then, once per site, on the first article that was read: the translation checks, the Google
-Translate website pass [translated], the Chrome on Android pass [translated_in_page] and the
-Safari on iPhone language check. A site where no article was read to the end has no translation facts.
+The translation facts are read once per site, on the first article that reached its structure step.
+A site where no article was read to the end has no translation facts.
 If the first article is refused, the others are not visited.

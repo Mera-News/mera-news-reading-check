@@ -127,7 +127,7 @@
 
 /**
  * @typedef {Object} Shot
- * @property {string} step   'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'cleared_N' | 'start' | 'middle' | 'end' | 'body_tap' | 'linger' | 'translated' | 'translated_in_page' | 'full'
+ * @property {string} step   'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'cleared_N' | 'start' | 'middle' | 'end' | 'body_tap' | 'linger' | 'full'
  * @property {string} file   Path relative to the site's output folder.
  * @property {string} label  Short caption for the report.
  */
@@ -171,19 +171,12 @@
  */
 
 /**
- * @typedef {Object} TranslationFacts
+ * @typedef {Object} TranslationFacts   Whether the article's text and its language can be read from the page.
  * @property {boolean} notranslate              The page or the article is marked not to be translated.
  * @property {string|null} lang_declared        The html lang attribute.
  * @property {string|null} lang_detected        ISO 639-3 code from the text.
  * @property {boolean|null} lang_matches
  * @property {number} text_as_image_share       0 to 1.
- * @property {boolean} selection_blocked
- * @property {{ran: boolean, target: string|null, translated: boolean|null, reason?: string, left?: boolean}} pass
- *   The Google Translate website. left: a script on the page sent the reader out of Google's copy.
- * @property {{ran: boolean, target: string|null, translated: boolean|null, reason?: string}} in_page
- *   Chrome on Android: Google's translate element in the page itself.
- * @property {{source: string|null, target: string, supported: boolean|null}} apple
- *   Safari on iPhone: whether Apple translates the source language into the target.
  */
 
 /**
@@ -217,7 +210,7 @@
  * @property {string} id
  * @property {SiteInput} input
  * @property {string} tool_version
- * @property {string} checked_at                ISO 8601. When the result was last written: the check, or a retranslate.
+ * @property {string} checked_at                ISO 8601. When the result was last written: the check, or a rescore.
  * @property {'rated'|'blocked'|'no_articles'|'not_an_article'|'excluded'|'error'} status
  * @property {string} [reason]
  * @property {Egress} egress

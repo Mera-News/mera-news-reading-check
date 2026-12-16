@@ -7,7 +7,6 @@ export const SECRET = 'Zanzibar pelicans quarrel over turquoise umbrellas every 
 const PARAGRAPH = `<p>The council met on Monday evening to decide what to do about the old bridge, and people from both sides of the river came to listen. ${SECRET} Nobody left before the vote was counted, which took most of an hour.</p>`;
 export const paragraphs = (n) => PARAGRAPH.repeat(n);
 
-export const HINDI = `<p>${'शहर में आज सुबह से तेज बारिश हो रही है और कई सड़कों पर पानी भर गया है। लोगों को घर से बाहर निकलने में परेशानी हो रही है। नगर परिषद ने कहा है कि पुराने पुल की मरम्मत अगले महीने शुरू होगी। '.repeat(3)}</p>`;
 
 export function articlePage({ head = '', before = '', body = paragraphs(12), after = '', type = 'article' } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -15,21 +14,14 @@ export function articlePage({ head = '', before = '', body = paragraphs(12), aft
 <body style="margin:0;padding:0 16px;font:18px/1.5 sans-serif;color:#111;background:#fff">${before}<article><h1>Council votes to keep the old bridge</h1>${body}</article>${after}</body></html>`;
 }
 
-// What stands in for Google Translate's page view.
-export const TRANSLATED = { body: articlePage({ body: HINDI }) };
-
 const html = (entry) => (typeof entry === 'string' ? { body: entry } : entry);
 
 // One Chromium whose every context answers from `routes` (url -> html, or { status, headers, body }).
-// A URL that is not listed gets a 404, and translate.google.com gets routes.translate when set
-// (an entry, or a function of the URL that returns one).
+// A URL that is not listed gets a 404.
 export async function openFakeWeb(routes) {
   const real = await chromium.launch();
   const requests = [];
-  const lookup = (url) => {
-    if (url.startsWith('https://translate.google.com/')) return typeof routes.translate === 'function' ? routes.translate(url) : routes.translate ?? null;
-    return routes[url.split('#')[0]] ?? null;
-  };
+  const lookup = (url) => routes[url.split('#')[0]] ?? null;
   const browser = {
     close: () => real.close(),
     async newContext(options) {

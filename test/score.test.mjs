@@ -15,8 +15,7 @@ export const visit = (over = {}) => ({
   speed: null, shots: [], low_confidence: [], ...over,
 });
 export const trans = (over = {}) => ({
-  notranslate: false, lang_declared: 'en', lang_detected: 'eng', lang_matches: true, text_as_image_share: 0, selection_blocked: false,
-  pass: { ran: true, target: 'hi', translated: true }, ...over,
+  notranslate: false, lang_declared: 'en', lang_detected: 'eng', lang_matches: true, text_as_image_share: 0, ...over,
 });
 export const site = (visits = [visit()], translation = trans()) => ({ status: 'rated', visits, translation });
 export const blocker = (over = {}) => ({
@@ -62,8 +61,6 @@ const rows = [
   ['lang_missing', null, { lang_declared: null, lang_matches: null }, 15],
   ['lang_wrong', null, { lang_matches: false }, 15],
   ['text_as_images', null, { text_as_image_share: 0.3 }, 30],
-  ['selection_blocked', null, { selection_blocked: true }, 20],
-  ['translate_failed', null, { pass: { ran: true, target: 'hi', translated: false } }, 40],
 ];
 
 for (const [key, fv, ft, pts] of rows) {
@@ -74,6 +71,18 @@ for (const [key, fv, ft, pts] of rows) {
     assert.equal(c.score, Math.max(0, 100 - pts));
   });
 }
+
+test('a stored result from an earlier rubric loses nothing for the translator checks it carries', () => {
+  const old = trans({
+    selection_blocked: true,
+    pass: { ran: true, target: 'hi', translated: false },
+    in_page: { ran: true, target: 'hi', translated: false },
+    apple: { source: 'kn', target: 'en', supported: false },
+  });
+  const { scores } = score(site([visit()], old));
+  assert.equal(scores.rubric_version, 5);
+  assert.deepEqual(scores.criteria.translation, { score: 100, deductions: [] });
+});
 
 test('a clean site scores 100', () => {
   const { scores, lead } = score(site());

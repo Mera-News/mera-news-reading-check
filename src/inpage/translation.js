@@ -3,12 +3,9 @@
   // Without a selector the article is the <article> with the most text. The first one is often a teaser card.
   const longest = [...document.querySelectorAll('article')].reduce((a, b) => (a && a.innerText.length >= b.innerText.length ? a : b), null);
   const article = (selector && document.querySelector(selector)) || (longest?.innerText.length >= 200 ? longest : document.body);
-  const probe = article.querySelector('p') || article;
 
-  const marked =
-    article.closest('[translate]')?.getAttribute('translate').toLowerCase() === 'no' ||
-    !!article.closest('.notranslate') ||
-    !!document.querySelector('meta[name="google" i][content~="notranslate" i]');
+  // The markers an in-app browser's text reader skips. Google's meta tag stops only Google's own translators.
+  const marked = !!article.closest('[translate=no], .notranslate');
 
   // True when the picture looks like a page: one flat background over most of it, broken by many small marks.
   // Pixels served from another origin cannot be read, and such a picture never counts.
@@ -54,21 +51,7 @@
     if (r.width * 2 < box.width || !likePage(el)) return;
     imageArea += r.width * r.height;
   });
-  let noSelect = false;
-  for (let el = probe; el; el = el.parentElement) {
-    const value = getComputedStyle(el).userSelect;
-    if (value !== 'auto') {
-      noSelect = value === 'none';
-      break;
-    }
-  }
-  // A handler that cancels the event shows itself on a synthetic one.
-  const cancelled = (event) => !probe.dispatchEvent(event);
-  const options = { bubbles: true, cancelable: true };
-  // The browser's own Event: some script libraries put a class of their own under that name.
-  const Event = Object.getPrototypeOf(UIEvent);
-
-  // Hidden paragraphs are left out: a reader does not see them and Google Translate does not translate them.
+  // Hidden paragraphs are left out: a reader does not see them.
   const shown = [...article.querySelectorAll('p')].filter((p) => p.checkVisibility({ visibilityProperty: true }));
   const paragraphs = shown.map((p) => p.innerText).join('\n');
 
@@ -76,7 +59,6 @@
     notranslate: marked,
     lang_declared: document.documentElement.getAttribute('lang')?.trim() || null,
     text_as_image_share: box.width * box.height > 0 ? Math.min(1, imageArea / (box.width * box.height)) : 0,
-    selection_blocked: noSelect || cancelled(new Event('selectstart', options)) || cancelled(new ClipboardEvent('copy', options)),
     text: (paragraphs.trim().length >= 200 ? paragraphs : article.innerText).slice(0, 5000),
   };
 }

@@ -35,7 +35,7 @@ test('ordered by points lost, capped at 6, each with a guide link', () => {
 
 test('sentences have no em dashes and never mention reader mode', () => {
   const v = visit({ blockers: [blocker({ returned: true })], ads: { ...visit().ads, density: 0.9, autoplay_sound: true } });
-  for (const f of run(site([v], trans({ selection_blocked: true })))) assert.doesNotMatch(f.text, /[—–]|reader mode|drop ads/i);
+  for (const f of run(site([v], trans({ lang_matches: false })))) assert.doesNotMatch(f.text, /[—–]|reader mode|drop ads/i);
 });
 
 test('a criterion that was not rated gives no findings', () => {
@@ -56,9 +56,8 @@ test('every finding key is listed in FINDING_KEYS and carries exactly the values
     ...['metered', 'signup', 'lead_in', 'hard'].map((l) => site([pay(l)])),
     site([st({ first_paragraph_screens: 1.7, article_screens: 2, scroll_screens: 10, interruptions: 5, continue_buttons: 1, pages: 3, end_unclear: 2 })]),
     site([st({ article_screens: 2.4, scroll_screens: 5, sideways_scroll: true, sideways_scroll_320: true, body_font_px: 15, contrast_failures: 2, small_targets: 9 })]),
-    site([v0], trans({ notranslate: true, lang_declared: null, text_as_image_share: 0.54, selection_blocked: true, pass: { ran: true, target: 'hi', translated: false } })),
+    site([v0], trans({ notranslate: true, lang_declared: null, text_as_image_share: 0.54 })),
     site([v0], trans({ lang_matches: false })),
-    site([v0], trans({ pass: { ran: true, target: 'en', translated: false, left: true }, in_page: { ran: true, target: 'en', translated: false }, apple: { source: 'kn', target: 'en', supported: false } })),
   ];
   const seen = new Set();
   for (const r of scenarios) {

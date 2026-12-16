@@ -21,7 +21,6 @@ const OPTIONS = {
   proxy: { type: 'string' },
   'proxy-fallback': { type: 'string' },
   'proxy-countries': { type: 'string' },
-  'no-translate-pass': { type: 'boolean', default: false },
   'max-age': { type: 'string' },
   limit: { type: 'string' },
   exclude: { type: 'string' },
@@ -34,17 +33,16 @@ const USAGE = `Usage:
   reading-check --feed <feed-url>       check one site from its feed
   reading-check --input sites.jsonl     check many sites, one JSON object per line
   reading-check collect --out <dir>     build results.jsonl and index.html from <dir>/*.json
-  reading-check retranslate --out <dir> run again the translation checks that could not run, such as
-                                        when Google took the machine for a bot, and score again
+  reading-check rescore --out <dir>     score the results in <dir> again under the current rubric
 Options: --out --agent --agent-token --proxy --proxy-fallback --proxy-countries
-         --no-translate-pass --max-age <n>d --limit <n> --exclude <file> --shard <i>/<n> --concurrency <n>`;
+         --max-age <n>d --limit <n> --exclude <file> --shard <i>/<n> --concurrency <n>`;
 
 class UsageError extends Error {}
 
 async function realDeps() {
-  const [{ openBrowser }, { checkSite, retranslate }, { createDecider }, { score }, { findings }, { renderReport, renderIndex }] =
+  const [{ openBrowser }, { checkSite }, { createDecider }, { score, RUBRIC_VERSION }, { findings }, { renderReport, renderIndex }] =
     await Promise.all(['browser', 'walk', 'decide', 'score', 'findings', 'report'].map((m) => import(`./${m}.mjs`)));
-  return { openBrowser, checkSite, retranslate, createDecider, score, findings, renderReport, renderIndex };
+  return { openBrowser, checkSite, createDecider, score, RUBRIC_VERSION, findings, renderReport, renderIndex };
 }
 
 // The walk throws its own class; matching by name keeps this file free of a static import of it.
@@ -200,31 +198,19 @@ async function runSite(site, ctx) {
   return { result, ...(await writeResult(result, out, d)) };
 }
 
-async function retranslateAll(out, v, env, d, log) {
-  const shardText = v.shard ?? (env.CLOUD_RUN_TASK_INDEX != null && env.CLOUD_RUN_TASK_COUNT != null ? `${env.CLOUD_RUN_TASK_INDEX}/${env.CLOUD_RUN_TASK_COUNT}` : null);
-  const shard = shardText ? parseShard(shardText) : null;
-  const queue = (await readdir(out)).filter((f) => f.endsWith('.json')).sort();
-  const agent = { token: v['agent-token'], suffix: v.agent };
-  const browser = queue.length ? await d.openBrowser() : null;
-  const worker = async () => {
-    while (queue.length) {
-      const result = await readJson(join(out, queue.shift()));
-      if (!result?.id || (shard && shardOf(result.id, shard.n) !== shard.i)) continue;
-      const ran = await d.retranslate({ browser, result, agent, outDir: out });
-      if (!ran.length) continue;
-      const { scores, lead } = d.score(result);
-      // The result changed now: a store that keeps the newest result by its time must take it.
-      Object.assign(result, { checked_at: new Date().toISOString(), scores, lead, findings: scores ? d.findings(result, scores) : [] });
-      await writeResult(result, out, d);
-      const t = result.translation;
-      log(`${result.id}: ${ran.map((k) => `${k} ${t[k].ran ? (t[k].translated ? 'translated' : 'not translated') : t[k].reason}`).join(', ')}`);
-    }
-  };
-  try {
-    await Promise.all(Array.from({ length: posInt(v.concurrency, '--concurrency') }, worker));
-  } finally {
-    await browser?.close();
+// Scores stored results again under the current rubric, with no visit. A result already on it is left alone.
+async function rescoreAll(out, d, log, version) {
+  let n = 0;
+  for (const name of (await readdir(out)).filter((f) => f.endsWith('.json')).sort()) {
+    const result = await readJson(join(out, name));
+    if (!result?.id || !result.scores || result.scores.rubric_version === version) continue;
+    const { scores, lead } = d.score(result);
+    // The result changed now: a store that keeps the newest result by its time must take it.
+    Object.assign(result, { checked_at: new Date().toISOString(), scores, lead, findings: scores ? d.findings(result, scores) : [] });
+    await writeResult(result, out, d);
+    n++;
   }
+  log(`${n} sites scored again under rubric version ${version}.`);
   return 0;
 }
 
@@ -257,7 +243,7 @@ export async function main(argv, deps, { log = console.log, env = process.env } 
     const d = deps ?? (await realDeps());
     const out = v.out;
     if (positionals[0] === 'collect' && !v.feed && !v.input) return await collect(out, d, log);
-    if (positionals[0] === 'retranslate' && !v.feed && !v.input) return await retranslateAll(out, v, env, d, log);
+    if (positionals[0] === 'rescore' && !v.feed && !v.input) return await rescoreAll(out, d, log, d.RUBRIC_VERSION);
 
     const agent = { token: v['agent-token'], suffix: v.agent };
     const options = {
@@ -265,7 +251,6 @@ export async function main(argv, deps, { log = console.log, env = process.env } 
       proxy: v.proxy ?? env.READING_CHECK_PROXY ?? null,
       proxyFallback: v['proxy-fallback'] ?? env.READING_CHECK_PROXY_FALLBACK ?? null,
       proxyCountries: (v['proxy-countries'] ?? env.READING_CHECK_PROXY_COUNTRIES ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-      translatePass: !v['no-translate-pass'],
       recordDir: env.DECISIONS_RECORD || null,
     };
     const concurrency = posInt(v.concurrency, '--concurrency');

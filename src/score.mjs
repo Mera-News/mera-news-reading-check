@@ -1,5 +1,5 @@
 // Facts to scores, exactly as RUBRIC.md says. Pure: no I/O.
-export const RUBRIC_VERSION = 4;
+export const RUBRIC_VERSION = 5;
 
 const D = (criterion, points, label) => ({ criterion, points, label });
 export const DEDUCTIONS = {
@@ -36,10 +36,6 @@ export const DEDUCTIONS = {
   lang_missing: D('translation', 15, 'Language not declared'),
   lang_wrong: D('translation', 15, 'Declared language is wrong'),
   text_as_images: D('translation', 30, 'More than 20% of the text is images'),
-  selection_blocked: D('translation', 20, 'Text cannot be selected'),
-  translate_failed: D('translation', 40, 'The Google Translate website could not translate'),
-  android_failed: D('translation', 40, 'Chrome on Android could not translate'),
-  iphone_unsupported: D('translation', 40, 'Safari on iPhone cannot translate this language'),
 };
 
 export const WEIGHTS = { popups: 25, ads: 20, paywall: 20, structure: 20, translation: 15 };
@@ -108,10 +104,6 @@ function translation(t) {
   if (!t.lang_declared) out.push(['lang_missing', 15]);
   else if (t.lang_matches === false) out.push(['lang_wrong', 15]);
   if (t.text_as_image_share > 0.2) out.push(['text_as_images', 30]);
-  if (t.selection_blocked) out.push(['selection_blocked', 20]);
-  if (t.pass.ran && t.pass.translated === false) out.push(['translate_failed', 40]);
-  if (t.in_page?.ran && t.in_page.translated === false) out.push(['android_failed', 40]);
-  if (t.apple?.supported === false) out.push(['iphone_unsupported', 40]);
   return out;
 }
 

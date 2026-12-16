@@ -65,10 +65,9 @@ test('one site from an article URL writes json, both reports and prints the numb
 test('arguments: --feed, proxy flags with environment fallback, bad usage', async () => {
   const out = await tmp();
   const { deps, calls } = fakes();
-  await run(['--out', out, '--feed', 'https://f.example.org/rss', '--no-translate-pass'], deps, { READING_CHECK_PROXY: 'http://p', READING_CHECK_PROXY_COUNTRIES: 'in, br', DECISIONS_RECORD: '/tmp/asked' });
+  await run(['--out', out, '--feed', 'https://f.example.org/rss'], deps, { READING_CHECK_PROXY: 'http://p', READING_CHECK_PROXY_COUNTRIES: 'in, br', DECISIONS_RECORD: '/tmp/asked' });
   assert.equal(calls.options.recordDir, '/tmp/asked');
   assert.deepEqual(calls.sites, ['f.example.org']);
-  assert.equal(calls.options.translatePass, false);
   assert.equal(calls.options.proxy, 'http://p');
   assert.deepEqual(calls.options.proxyCountries, ['in', 'br']);
   assert.equal((await run([], deps)).code, 1);
@@ -178,30 +177,24 @@ test('collect builds results.jsonl and index.html', async () => {
   assert.ok((await readdir(out)).includes('results.jsonl'));
 });
 
-test('retranslate rescores and rewrites only the sites of its shard whose checks ran again', async () => {
+test('rescore scores again, under the current rubric, only the scored results from an earlier one', async () => {
   const out = await tmp();
-  const ids = ['a.com', 'b.com', 'c.com', 'd.com', 'e.com', 'f.com'];
-  const untranslated = { pass: { ran: false, target: 'en', translated: null, reason: 'challenge' } };
-  for (const id of ids) await writeFile(join(out, `${fileId(id)}.json`), JSON.stringify({ id, visits: [], translation: untranslated }));
-  const { deps } = fakes();
-  const seen = [];
-  deps.retranslate = async ({ result }) => {
-    seen.push(result.id);
-    if (result.id === 'b.com') return [];
-    result.translation.pass = { ran: true, target: 'en', translated: true };
-    return ['pass'];
-  };
-  const { code, lines } = await run(['retranslate', '--out', out, '--shard', '1/2'], deps);
-  assert.equal(code, 0);
-  const mine = ids.filter((id) => shardOf(id, 2) === 1);
-  assert.deepEqual(seen.sort(), mine);
-  for (const id of ids) {
-    const r = JSON.parse(await readFile(join(out, `${fileId(id)}.json`), 'utf8'));
-    const rewritten = mine.includes(id) && id !== 'b.com';
-    assert.equal(r.scores?.overall, rewritten ? 80 : undefined, id);
-    // A store that keeps the newest result by its time must see the rewritten one as newer.
-    assert.equal(r.checked_at === undefined, !rewritten, id);
-    assert.equal(existsSync(join(out, fileId(id), 'report.html')), rewritten, id);
+  const stored = { 'a.com': 4, 'b.com': 5, 'c.com': null };
+  for (const [id, version] of Object.entries(stored)) {
+    const scores = version ? { rubric_version: version, overall: 50 } : null;
+    await writeFile(join(out, `${fileId(id)}.json`), JSON.stringify({ id, status: version ? 'rated' : 'blocked', checked_at: 'then', visits: [], scores }));
   }
-  assert.ok(lines.every((l) => / pass translated$/.test(l)));
+  const { deps } = fakes();
+  deps.RUBRIC_VERSION = 5;
+  const { code, lines } = await run(['rescore', '--out', out], deps);
+  assert.equal(code, 0);
+  for (const id of Object.keys(stored)) {
+    const r = JSON.parse(await readFile(join(out, `${fileId(id)}.json`), 'utf8'));
+    const rescored = id === 'a.com';
+    assert.equal(r.scores?.overall ?? null, rescored ? 80 : stored[id] ? 50 : null, id);
+    // A store that keeps the newest result by its time must see the rescored one as newer.
+    assert.equal(r.checked_at !== 'then', rescored, id);
+    assert.equal(existsSync(join(out, fileId(id), 'report.html')), rescored, id);
+  }
+  assert.deepEqual(lines, ['1 sites scored again under rubric version 5.']);
 });

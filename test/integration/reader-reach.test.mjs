@@ -120,7 +120,7 @@ after(() => web?.browser.close());
 
 async function check(host) {
   const site = { id: host, urls: [`https://${host}/story`] };
-  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, translatePass: false, fetchText: web.fetchText } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, fetchText: web.fetchText } });
   return { result, visit: result.visits[0], criteria: score(result).scores?.criteria };
 }
 
@@ -204,7 +204,7 @@ describe('finding the end of an article nothing covers', { concurrency: 4 }, () 
   it('reads a page whose scripts replaced the browser\'s Event', async () => {
     const { result, visit } = await check('own-event.test');
     assert.equal(visit.outcome, 'read');
-    assert.equal(result.translation.selection_blocked, false);
+    assert.equal(result.translation.notranslate, false);
   });
 
   it('ends as a tool error when the article scrolls inside a box and the page does not move', async () => {

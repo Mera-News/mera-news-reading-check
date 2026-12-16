@@ -10,7 +10,7 @@ import { checkSite, ProxyUnavailable } from '../../src/walk.mjs';
 import { score } from '../../src/score.mjs';
 import { findings } from '../../src/findings.mjs';
 import { fileId } from '../../src/ids.mjs';
-import { SECRET, TRANSLATED, articlePage, openFakeWeb, paragraphs } from './site.mjs';
+import { SECRET, articlePage, openFakeWeb, paragraphs } from './site.mjs';
 
 // Width and height from a JPEG's start-of-frame marker.
 function jpegSize(file) {
@@ -37,7 +37,6 @@ const subscribeBox = '<div><h2>Subscribe to keep reading</h2><p><a href="/subscr
 const reloading = articlePage({ head: `<script>addEventListener('DOMContentLoaded', () => location.replace('/story?reload=true'));</script>` });
 
 const routes = {
-  translate: TRANSLATED,
 
   'https://clean.test/story': articlePage(),
 
@@ -163,7 +162,7 @@ const routes = {
   }),
   'https://reload.test/story?reload=true': articlePage(),
 
-  'https://notranslate.test/story': articlePage({ head: '<meta name="google" content="notranslate">' }),
+  'https://notranslate.test/story': articlePage().replace('<body', '<body class="notranslate"'),
 
   'https://reserved.test/.well-known/tdmrep.json': { contentType: 'application/json', body: JSON.stringify([{ location: '/', 'tdm-reservation': 1 }]) },
   'https://reserved.test/story': articlePage({ after: overlay(`<p>Get our morning newsletter</p><button>Sign me up</button>${closeMark}`) }),
@@ -256,9 +255,9 @@ before(async () => {
 after(() => web?.browser.close());
 
 // Checks one synthetic site and scores it, as the command line does.
-async function check(host, { path = '/story', paths = [path], translatePass = false, decider = fakeDecider() } = {}) {
+async function check(host, { path = '/story', paths = [path], decider = fakeDecider() } = {}) {
   const site = { id: host, urls: paths.map((p) => `https://${host}${p}`) };
-  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, translatePass, fetchText: web.fetchText } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, fetchText: web.fetchText } });
   const { scores, lead } = score(result);
   Object.assign(result, { scores, lead, findings: scores ? findings(result, scores) : [] });
   assert.ok(!JSON.stringify(result).includes(SECRET.slice(0, 30)), 'article text leaked into the result');
@@ -268,7 +267,7 @@ async function check(host, { path = '/story', paths = [path], translatePass = fa
 
 describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
   it('reads a clean article with no taps', async () => {
-    const { result, visit, criteria } = await check('clean.test', { translatePass: true });
+    const { result, visit, criteria } = await check('clean.test');
     assert.equal(result.status, 'rated');
     assert.equal(visit.outcome, 'read');
     assert.equal(visit.taps_to_read, 0);
@@ -279,12 +278,11 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
     assert.equal(criteria.popups.score, 100);
     assert.equal(criteria.paywall.score, 100);
     assert.equal(criteria.ads.score, 100);
-    assert.deepEqual(result.translation.pass, { ran: true, target: 'hi', translated: true });
     assert.equal(criteria.translation.score, 100);
     assert.equal(result.lead.taps_to_read, 0);
     assert.equal(typeof result.scores.overall, 'number');
     for (const shot of visit.shots) assert.ok(existsSync(join(outDir, fileId('clean.test'), shot.file)), shot.file);
-    assert.deepEqual(visit.shots.map((s) => s.step), ['arrive_2s', 'arrive_6s', 'start', 'middle', 'end', 'full', 'body_tap', 'linger', 'translated']);
+    assert.deepEqual(visit.shots.map((s) => s.step), ['arrive_2s', 'arrive_6s', 'start', 'middle', 'end', 'full', 'body_tap', 'linger']);
   });
 
   it('saves one whole-page shot at phone CSS width, and clips a giant page to 20 screens', async () => {
@@ -677,14 +675,12 @@ describe('the reader path on synthetic sites', { concurrency: 4 }, () => {
   });
 
   it('never asks a model about a site that reserves rights', async () => {
-    const { result, visit, decider } = await check('reserved.test', { translatePass: true });
+    const { result, visit, decider } = await check('reserved.test');
     assert.equal(result.rights_reserved, true);
     assert.equal(decider.calls.length, 0);
     assert.equal(visit.outcome, 'read');
     assert.equal(visit.blockers[0].kind_by, 'rule');
     assert.equal(visit.blockers[0].cleared, true);
-    assert.equal(result.translation.pass.reason, 'rights_reserved');
-    assert.ok(!web.requests.some((u) => u.includes('translate.google.com') && u.includes('reserved.test')));
   });
 
   it('refuses a home page', async () => {
@@ -715,7 +711,7 @@ it('throws ProxyUnavailable when the proxy answers 407', async () => {
         site: { id: 'proxied.test', urls: ['http://proxied.test/story'] },
         agent,
         decider: fakeDecider(),
-        options: { outDir, translatePass: false, proxy: `http://127.0.0.1:${proxy.address().port}` },
+        options: { outDir, proxy: `http://127.0.0.1:${proxy.address().port}` },
       }),
       ProxyUnavailable,
     );

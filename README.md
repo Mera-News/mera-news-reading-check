@@ -42,7 +42,6 @@ A site the tool could not judge shows the reason and no score. A failure of the 
 --proxy <url>            HTTP proxy, may contain {country}
 --proxy-fallback <url>   proxy for countries not in --proxy-countries
 --proxy-countries <a,b>  countries the {country} proxy serves
---no-translate-pass      skip the Google Translate and Chrome translate passes
 --max-age <n>d           batch: skip sites checked more recently than this
 --limit <n>              batch: at most n sites
 --exclude <file>         batch: JSON array of ids to skip
@@ -138,13 +137,13 @@ npm run collect -- --out out
 
 This writes `out/results.jsonl`, one line per site, and `out/index.html`.
 
-Google takes a machine that asks it for many pages for a bot, and the two Google translation checks then record `challenge` and score nothing. Run them again on the folder from fewer machines at once, then collect again:
+After a change to the rubric, score a folder of results again without visiting the sites, then collect again:
 
 ```
-npm run retranslate -- --out out --concurrency 1
+npm run rescore -- --out out
 ```
 
-Only checks that did not run for a reason outside the page (a challenge, a failed load, a timeout, or `--no-translate-pass`) run again, and only those sites are scored again, with `checked_at` set to the time of the rerun. It takes `--shard` like a batch run. Each check gives up after 40 seconds at most.
+Only scored results from an earlier rubric version change, with `checked_at` set to the time of the rescore.
 
 ## Docker
 

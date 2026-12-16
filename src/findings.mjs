@@ -45,10 +45,6 @@ export const FINDING_KEYS = {
   lang_missing: [],
   lang_wrong: [],
   text_as_images: ['percent'],
-  selection_blocked: [],
-  translate_failed: ['target', 'left'],
-  android_failed: ['target'],
-  iphone_unsupported: ['language'],
 };
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -90,17 +86,6 @@ const TEXT = {
   lang_missing: () => ['The page does not declare its language.', {}],
   lang_wrong: () => ['The declared language is not the language of the text.', {}],
   text_as_images: ({ t }) => { const percent = Math.round(t.text_as_image_share * 100); return [`${percent}% of the article's text is images of text.`, { percent }]; },
-  selection_blocked: () => ['Text cannot be selected.', {}],
-  translate_failed: ({ t }) => {
-    const target = t.pass.target ?? '';
-    const left = t.pass.left ? 'yes' : 'no';
-    const into = target ? ` into ${target}` : '';
-    return [t.pass.left
-      ? `The Google Translate website could not translate the article${into}: a script on the page sends a phone reader back to the untranslated page.`
-      : `The Google Translate website could not translate the article${into}.`, { target, left }];
-  },
-  android_failed: ({ t }) => { const target = t.in_page.target ?? ''; return [`Chrome on Android could not translate the article${target ? ` into ${target}` : ''}.`, { target }]; },
-  iphone_unsupported: ({ t }) => { const language = t.apple.source; return [`Safari on iPhone cannot translate ${language} pages, because Apple does not translate this language. The site cannot change this.`, { language }]; },
 };
 
 export function findings(result, scores) {

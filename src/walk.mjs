@@ -8,7 +8,7 @@ import { findBlocker, tapButton } from './detect/overlays.mjs';
 import { readPaywall } from './detect/paywall.mjs';
 import { nativeAsks, openedElsewhere, readSpeed } from './detect/signals.mjs';
 import { afterArticle, bodyTapPoint, findContinue, locateArticle, measureStructure, screenShare } from './detect/structure.mjs';
-import { appleCheck, inPagePass, staticChecks, translatePass } from './detect/translation.mjs';
+import { staticChecks } from './detect/translation.mjs';
 import { answer } from './decide.mjs';
 import { fileId } from './ids.mjs';
 import { blockerRequest, endRequest, readBlocker, readEnd } from './questions.mjs';
@@ -943,7 +943,7 @@ async function visit(s, v, index, moved = null) {
   // 7. measureStructure makes the one resize to 320 px itself.
   article = (await locate()) ?? article;
   await sideFacts();
-  s.translation ??= { facts: await staticChecks(page, article), visit: v, index, lang: article.lang };
+  s.translation ??= await staticChecks(page, article);
   v.structure = await measureStructure(page, article, {
     scroll_screens: scrolled / vh, continue_buttons: continues, pages, end_unclear: end.end_unclear,
   });
@@ -1035,16 +1035,8 @@ async function attempt(s, proxy, options) {
     if (visits.length === 1 && visits[0].outcome === 'blocked') break;
   }
 
-  let translation = null;
-  if (s.translation && !s.stopped) {
-    const { facts, visit: read, index, lang } = s.translation;
-    const sourceLang = facts.lang_detected ?? facts.lang_declared ?? lang;
-    const off = { ran: false, target: null, translated: null, reason: s.reserved ? 'rights_reserved' : 'skipped' };
-    translation = { ...facts, pass: off, in_page: off, apple: appleCheck(sourceLang) };
-    if (options.translatePass !== false && !s.reserved) {
-      await runPasses(browser, { translation, read, index, dir: s.dir, agent, sourceLang, which: ['pass', 'in_page'] });
-    }
-  }
+  // The facts that decide whether the article's text and its language can be read from the page.
+  const translation = s.translation && !s.stopped ? s.translation : null;
 
   const rated = visits.some((v) => ['read', 'wall', 'could_not_clear'].includes(v.outcome));
   // Every link the feed gave leads to a page that is gone: there was no article to read.
@@ -1055,37 +1047,6 @@ async function attempt(s, proxy, options) {
     rights_reserved: s.reserved,
     translation,
   };
-}
-
-const PASSES = {
-  pass: { run: translatePass, at: (read) => read.opened_url ?? read.final_url, step: 'translated', label: 'Translated by Google Translate' },
-  in_page: { run: inPagePass, at: (read) => read.final_url, step: 'translated_in_page', label: 'Translated in the page, as Chrome on Android does' },
-};
-
-// Runs the translation checks `which` names into `translation`, and adds their screenshots to the visit.
-async function runPasses(browser, { translation, read, index, dir, agent, sourceLang, which }) {
-  for (const key of which) {
-    const { run, at, step, label } = PASSES[key];
-    const file = `${index}-${step}.jpg`;
-    translation[key] = await run(browser, at(read), { agent, sourceLang, shot: path.join(dir, file) });
-    if (existsSync(path.join(dir, file)) && !read.shots.some((s) => s.step === step)) read.shots.push({ step, file, label });
-  }
-}
-
-// Reasons a translation check did not run that say nothing about the page, so it is worth running again.
-const AGAIN = new Set(['challenge', 'load_failed', 'timeout', 'skipped']);
-
-// Runs again, on a stored result, the translation checks that did not run for such a reason, such as
-// Google taking the machine for a bot. Returns the checks it ran; the caller scores the result again.
-export async function retranslate({ browser, result, agent, outDir }) {
-  const t = result.translation;
-  const which = t && !result.rights_reserved ? Object.keys(PASSES).filter((k) => AGAIN.has(t[k]?.reason)) : [];
-  // The translation facts are read on the first visit that reached its structure step.
-  const read = result.visits.find((v) => v.structure);
-  if (!which.length || !read) return [];
-  const index = read.shots[0]?.file.split('-')[0] ?? result.visits.indexOf(read) + 1;
-  await runPasses(browser, { translation: t, read, index, dir: path.join(outDir, fileId(result.id)), agent, sourceLang: t.apple?.source, which });
-  return which;
 }
 
 export async function checkSite({ browser, site, agent, decider, options }) {

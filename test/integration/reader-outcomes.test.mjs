@@ -80,7 +80,7 @@ after(async () => {
 
 async function check(host, { model = decider(), ...options } = {}) {
   const site = { id: host, urls: [host.startsWith('http') ? `${host}/story` : `https://${host}/story`] };
-  const result = await checkSite({ browser: web.browser, site, agent, decider: model, options: { outDir, translatePass: false, fetchText: web.fetchText, ...options } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider: model, options: { outDir, fetchText: web.fetchText, ...options } });
   return { result, visit: result.visits[0], criteria: score(result).scores?.criteria };
 }
 
@@ -123,7 +123,7 @@ describe('what a visit is called', { concurrency: 2 }, () => {
   });
 
   it('passes over a feed link to a page that is gone, and says so when every link is', async () => {
-    const run = (host) => checkSite({ browser: web.browser, site: { id: host, feed_url: `https://${host}/feed` }, agent, decider: decider(), options: { outDir, translatePass: false, fetchText: web.fetchText } });
+    const run = (host) => checkSite({ browser: web.browser, site: { id: host, feed_url: `https://${host}/feed` }, agent, decider: decider(), options: { outDir, fetchText: web.fetchText } });
     const stale = await run('stale.test');
     assert.equal(stale.status, 'rated');
     assert.deepEqual(stale.visits.map((v) => [v.url, v.outcome]), [['https://stale.test/one', 'read'], ['https://stale.test/two', 'read']]);

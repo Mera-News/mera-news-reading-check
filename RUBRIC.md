@@ -1,6 +1,6 @@
 # The reading check rubric
 
-Rubric version: 4
+Rubric version: 5
 
 This is how a news article page is judged. It is the single source for every score the tool
 reports. `src/score.mjs` implements exactly what is written here, and a result carries the rubric
@@ -155,7 +155,9 @@ Anchors: WCAG 2.2, success criteria 1.4.10 (reflow), 1.4.3 (contrast) and 2.5.8 
 
 ### 5. Translatability (weight 15)
 
-Many readers read news in a language that is not their own. Start at 100 and subtract:
+Many readers read news in a language that is not their own. A browser or a reading app translates
+a page by reading the article's text and its language from the page itself. This criterion checks
+that both can be read. Start at 100 and subtract:
 
 | What was found | Points |
 |---|---|
@@ -163,27 +165,17 @@ Many readers read news in a language that is not their own. Start at 100 and sub
 | The page does not declare its language | 15 |
 | The declared language is not the language of the text | 15 |
 | More than 20% of the article's text is images of text | 30 |
-| Text cannot be selected | 20 |
-| The Google Translate website could not translate the article | 40 |
-| Chrome on Android could not translate the article | 40 |
-| Safari on iPhone cannot translate the article's language | 40 |
 
-A reader translates a page in one of three ways, and each is checked:
+- **Marked not to be translated:** the article sits inside an element with `translate="no"` or the
+  class `notranslate`, which a text reader in the page skips. Google's
+  `<meta name="google" content="notranslate">` stops only Google's own translators and costs nothing.
+- **Language:** a translator detects the language from the text and falls back to the declared one
+  when it cannot tell, so a missing or wrong declaration costs points. A language the tool cannot
+  tell is never a mismatch.
+- **Images of text:** a picture of a page of text holds no text to read.
 
-- **The Google Translate website.** The tool gives Google the address the article opened at, after
-  the server's redirects and before any script on the page moved the reader on. A page whose script
-  sends the reader out of Google's copy, back to the untranslated page, was not translated.
-- **Chrome on Android.** Chrome translates the page in place with Google's translate element. The
-  tool loads the same element into the article page, where the reader landed, and asks for the
-  target language.
-- **Safari on iPhone.** Apple translates on the device, between a fixed set of languages. The tool
-  looks the article's language up in Apple's list. A language Apple does not translate costs the
-  points even though the site cannot change it: the reader still cannot read the page. A language
-  the tool cannot tell costs nothing.
-
-A non-English page is tested into English. An English page is tested into Hindi. If a translate
-pass could not be run at all, nothing is subtracted for it and the report says the pass was not
-run.
+No translation service is asked. Whether a given translator offers the article's language is not
+the publisher's to change, and costs nothing.
 
 Anchors: WCAG 2.2, success criteria 3.1.1 (language of page) and 1.4.5 (images of text), and the
 W3C internationalisation guidance on the `translate` attribute.
