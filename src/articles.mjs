@@ -98,7 +98,7 @@ function feedLinks(xml, base, now) {
   return [...new Set([...likely.slice(0, 1), ...(dayOld ? [dayOld] : []), ...likely, ...last].map((i) => i.url.href))];
 }
 
-const refused = (status) => status === 0 || [401, 403, 429].includes(status) || status >= 500;
+const refused = (status) => status === 0 || [401, 403, 406, 429].includes(status) || status >= 500;
 const ok = (status) => status >= 200 && status < 300;
 
 export async function findArticles({ site, agent, fetchText, max = 2, now = Date.now() }) {

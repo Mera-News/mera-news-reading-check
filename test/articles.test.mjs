@@ -113,6 +113,8 @@ test('findArticles: robots.txt disallow gives blocked, for a feed and for URLs g
 test('findArticles: a refused feed is blocked, an empty or missing feed has no articles', async () => {
   const site = { id: 'a', feed_url: 'https://a.test/feed' };
   assert.deepEqual(await findArticles({ site, agent, fetchText: fake({ '/feed': 403 }).fetchText }), { status: 'blocked', reason: 'http_403' });
+  // Some sites answer a phone visitor's feed request with 406 now and then; the feed itself is fine.
+  assert.deepEqual(await findArticles({ site, agent, fetchText: fake({ '/feed': 406 }).fetchText }), { status: 'blocked', reason: 'http_406' });
   assert.deepEqual(await findArticles({ site, agent, fetchText: fake({ '/robots.txt': 503 }).fetchText }), { status: 'blocked', reason: 'http_503' });
   const empty = '<rss version="2.0"><channel><title>T</title></channel></rss>';
   assert.deepEqual(await findArticles({ site, agent, fetchText: fake({ '/feed': empty }).fetchText }), { status: 'no_articles', reason: 'empty_feed' });
