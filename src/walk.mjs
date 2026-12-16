@@ -9,7 +9,7 @@ import { readPaywall } from './detect/paywall.mjs';
 import { nativeAsks, openedElsewhere, readSpeed } from './detect/signals.mjs';
 import { afterArticle, bodyTapPoint, findContinue, locateArticle, measureStructure, screenShare } from './detect/structure.mjs';
 import { staticChecks } from './detect/translation.mjs';
-import { answer } from './decide.mjs';
+import { answer, KeyRefused } from './decide.mjs';
 import { fileId } from './ids.mjs';
 import { blockerRequest, endRequest, readBlocker, readEnd } from './questions.mjs';
 
@@ -1012,7 +1012,7 @@ async function attempt(s, proxy, options) {
         // The feed still lists a page the site has taken away: the next link is read in its place.
         if (!(GONE.test(v.reason ?? '') && v.outcome === 'error' && i < found.urls.length - 1)) visits.push(v);
       } catch (error) {
-        if (error instanceof ProxyUnavailable) throw error;
+        if (error instanceof ProxyUnavailable || error instanceof KeyRefused) throw error;
         const timedOut = error instanceof TimedOut;
         const kept = timedOut && ['read', 'wall'].includes(v.outcome);
         // A page that hangs cannot be used again. The new session starts without the old cookies.
@@ -1085,7 +1085,7 @@ export async function checkSite({ browser, site, agent, decider, options }) {
       if (!s.stopped) Object.assign(result, out);
     })());
   } catch (error) {
-    if (error instanceof ProxyUnavailable) throw error;
+    if (error instanceof ProxyUnavailable || error instanceof KeyRefused) throw error;
     // Work left running after a timeout must not reach the result.
     result.visits = [...result.visits];
     result.status = 'error';

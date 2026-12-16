@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSite } from '../../src/walk.mjs';
 import { score } from '../../src/score.mjs';
+import { createDecider, KeyRefused } from '../../src/decide.mjs';
 import { articlePage, openFakeWeb } from './site.mjs';
 
 // Boxes a reader gets past in one or two taps, by a way the box does not spell out.
@@ -17,6 +18,11 @@ const routes = {
   // The close control is a drawing with no text and no accessible name.
   'https://icon.test/story': articlePage({
     after: overlay(`<p>Get our morning newsletter</p><button>Sign me up</button><button class="box__x" onclick="${gone}"><svg class="icon-close" width="24" height="24"></svg></button>`),
+  }),
+
+  // A consent box over a subscription offer: only a model can tell which control refuses.
+  'https://refused-key.test/story': articlePage({
+    after: overlay(`<p>1 kr første md. Få full digital tilgang!</p><button>Alle abonnement</button><p>Vi bruker informasjonskapsler.</p><button>Tilpass eller avvis</button><button onclick="${gone}">Godta alle</button>`),
   }),
 
   // Refusing leads to an offer, not to the article; accepting is the only way on.
@@ -79,6 +85,12 @@ async function check(host) {
 }
 
 describe('boxes with a way out that is not spelled out', { concurrency: 5 }, () => {
+  it('stops when the decisions endpoint refuses the key, rather than judging the box by rules', async () => {
+    const refused = createDecider({ DECISIONS_URL: 'https://decisions.test/v1', DECISIONS_API_KEY: 'dead' }, async () => new Response('{"error":{"message":"User not found."}}', { status: 401 }));
+    const site = { id: 'refused-key.test', urls: ['https://refused-key.test/story'] };
+    await assert.rejects(checkSite({ browser: web.browser, site, agent, decider: refused, options: { outDir, fetchText: web.fetchText } }), KeyRefused);
+  });
+
   it('closes a box by a close control drawn as an icon', async () => {
     const { visit, criteria } = await check('icon.test');
     assert.equal(visit.outcome, 'read');

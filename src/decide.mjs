@@ -48,6 +48,10 @@ function normalise(a, q) {
   return null;
 }
 
+// The endpoint refused the key. Every later question would be refused too, and a box judged by rules
+// alone is not the box a model would have judged, so the run stops rather than go on without one.
+export class KeyRefused extends Error {}
+
 async function post(fetchImpl, url, headers, body, timeout = TIMEOUT_MS) {
   const res = await fetchImpl(url, {
     method: 'POST',
@@ -55,6 +59,7 @@ async function post(fetchImpl, url, headers, body, timeout = TIMEOUT_MS) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
   });
+  if (res.status === 401 || res.status === 403) throw new KeyRefused(`${new URL(url).host} answered ${res.status}`);
   if (!res.ok) return null;
   return res.json();
 }
@@ -126,7 +131,8 @@ export function createDecider(env = process.env, fetchImpl = fetch) {
         if (a) answers[key] = a;
       }
       return orNull(answers);
-    } catch {
+    } catch (error) {
+      if (error instanceof KeyRefused) throw error;
       return null;
     }
   }
@@ -194,7 +200,8 @@ export function createDecider(env = process.env, fetchImpl = fetch) {
         if (a) answers[key] = a;
       }
       return answers;
-    } catch {
+    } catch (error) {
+      if (error instanceof KeyRefused) throw error;
       return {};
     }
   }

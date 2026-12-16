@@ -47,6 +47,7 @@ async function realDeps() {
 
 // The walk throws its own class; matching by name keeps this file free of a static import of it.
 const isProxyDown = (e) => e?.constructor?.name === 'ProxyUnavailable';
+const isKeyRefused = (e) => e?.constructor?.name === 'KeyRefused';
 
 const readJson = async (path) => {
   try {
@@ -192,7 +193,7 @@ async function runSite(site, ctx) {
     result.lead = lead;
     result.findings = scores ? d.findings(result, scores) : [];
   } catch (e) {
-    if (isProxyDown(e)) throw e;
+    if (isProxyDown(e) || isKeyRefused(e)) throw e;
     result = errorResult(site, e, decider);
   }
   return { result, ...(await writeResult(result, out, d)) };
@@ -282,10 +283,12 @@ export async function main(argv, deps, { log = console.log, env = process.env } 
             if (result.status !== 'rated') code = 1;
           } else log(`${result.id}: ${result.status}${result.scores?.overall != null ? ` ${Math.round(result.scores.overall)}` : ''}`);
         } catch (e) {
-          if (!isProxyDown(e)) throw e;
+          if (!isProxyDown(e) && !isKeyRefused(e)) throw e;
           stop = true;
           code = 3;
-          log(`${site.id}: the proxy is unavailable. Stopping; nothing was recorded for this site.`);
+          log(isKeyRefused(e)
+            ? `${site.id}: the decisions endpoint refused the key (${e.message}). Stopping; nothing was recorded for this site.`
+            : `${site.id}: the proxy is unavailable. Stopping; nothing was recorded for this site.`);
         }
       }
     };

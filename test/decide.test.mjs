@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { answer, createDecider } from '../src/decide.mjs';
+import { answer, createDecider, KeyRefused } from '../src/decide.mjs';
 
 const request = {
   state: { text: 'hello' },
@@ -214,4 +214,15 @@ test('a chat key that got no usable answer is put to the decisions endpoint, tho
   const half = twoEndpoints({ chat: () => ({ kind: { answer: 'zz', confidence: 0.9 }, ok: sure.ok }) });
   const b = await answer(createDecider({ ...both, DECISIONS_CHAT_KEYS: 'kind,ok' }, half.fetchImpl), request);
   assert.deepEqual(b.by, { kind: 'decision', ok: 'llm', lvl: 'decision' });
+});
+
+test('a refused key stops the work instead of passing as no answer', async () => {
+  for (const status of [401, 403]) {
+    const d = createDecider({ DECISIONS_URL: 'https://openrouter.ai/api/alpha/decisions', DECISIONS_API_KEY: 'dead' }, reply({ error: { message: 'User not found.' } }, status));
+    await assert.rejects(answer(d, request), KeyRefused);
+  }
+  const chat = createDecider({ FALLBACK_LLM_URL: 'https://chat.test/v1', FALLBACK_LLM_API_KEY: 'dead' }, reply({}, 401));
+  await assert.rejects(answer(chat, request), KeyRefused);
+  // Any other failure is still no answer.
+  assert.equal(await createDecider({ DECISIONS_URL: 'https://openrouter.ai/api/alpha/decisions' }, reply({}, 500)).decide(request), null);
 });

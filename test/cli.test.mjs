@@ -8,6 +8,7 @@ import { main } from '../src/cli.mjs';
 import { fileId, shardOf } from '../src/ids.mjs';
 
 class ProxyUnavailable extends Error {}
+class KeyRefused extends Error {}
 
 // Fakes at the module seam. `behave(site)` may throw to simulate a failed site.
 function fakes(behave = () => {}) {
@@ -139,6 +140,19 @@ test('a proxy failure exits 3 and writes nothing for that site', async () => {
   assert.equal(calls.closed, 1);
   assert.ok(!existsSync(join(out, `${fileId('bad.com')}.json`)));
   assert.ok(!existsSync(join(out, fileId('bad.com'))));
+});
+
+test('a refused decisions key exits 3 and writes nothing for that site', async () => {
+  const out = await tmp();
+  const input = await sitesFile(out, ['a.com', 'b.com']);
+  const { deps, calls } = fakes(() => {
+    throw new KeyRefused('401');
+  });
+  const { code, lines } = await run(['--out', out, '--input', input, '--concurrency', '1'], deps);
+  assert.equal(code, 3);
+  assert.equal(calls.sites.length, 1);
+  assert.ok(lines.some((l) => /refused/.test(l)));
+  assert.ok(!existsSync(join(out, `${fileId('a.com')}.json`)));
 });
 
 test('one site failing is recorded as an error and the run goes on', async () => {
