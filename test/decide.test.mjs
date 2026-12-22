@@ -217,7 +217,7 @@ test('a chat key that got no usable answer is put to the decisions endpoint, tho
 });
 
 test('a refused key stops the work instead of passing as no answer', async () => {
-  for (const status of [401, 403]) {
+  for (const status of [401, 402, 403]) {
     const d = createDecider({ DECISIONS_URL: 'https://openrouter.ai/api/alpha/decisions', DECISIONS_API_KEY: 'dead' }, reply({ error: { message: 'User not found.' } }, status));
     await assert.rejects(answer(d, request), KeyRefused);
   }

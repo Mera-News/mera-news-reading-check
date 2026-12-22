@@ -325,7 +325,7 @@ which is how the tests point it at synthetic pages. Exit code 1 means a single s
 
 Batch mode writes one `<out>/<id>.json` and one `<out>/<id>/` folder of screenshots per site, and
 never a shared file, so many copies can run side by side on one folder. `collect` reads them.
-Exit code 3 means the proxy was unavailable, or the decisions endpoint refused the key (401 or 403), and the run stopped without recording a result for that site. Every other failure of a model call is no answer, and the rules decide.
+Exit code 3 means the proxy was unavailable, or the decisions or chat endpoint refused the key (401 or 403) or had no credit left (402), and the run stopped without recording a result for that site. Every other failure of a model call is no answer, and the rules decide.
 
 ## The reader's path (`src/walk.mjs`)
 

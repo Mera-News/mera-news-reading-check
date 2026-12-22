@@ -92,7 +92,7 @@ Two endpoints can answer them. The decisions endpoint (`DECISIONS_URL`, above) r
 
 | Variable | What it does |
 |---|---|
-| `DECISIONS_URL`, `DECISIONS_MODEL`, `DECISIONS_API_KEY` | The decisions endpoint, its model and its key. A key the endpoint refuses stops the run with exit code 3. |
+| `DECISIONS_URL`, `DECISIONS_MODEL`, `DECISIONS_API_KEY` | The decisions endpoint, its model and its key. A refused key (401 or 403) or an account with no credit left (402), here or at the chat endpoint, stops the run with exit code 3. |
 | `DECISIONS_IMAGES` | `1` sends the screenshot of a box to the decisions endpoint. The chat endpoint always gets it. |
 | `FALLBACK_LLM_URL`, `FALLBACK_LLM_MODEL`, `FALLBACK_LLM_API_KEY` | The chat endpoint, its default model and its key. |
 | `DECISIONS_CHAT_KEYS` | Question keys, separated by commas, that go to the chat endpoint first. The others go to the decisions endpoint first. |
