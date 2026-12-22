@@ -287,7 +287,7 @@ export async function main(argv, deps, { log = console.log, env = process.env } 
           stop = true;
           code = 3;
           log(isKeyRefused(e)
-            ? `${site.id}: the decisions endpoint refused the key (${e.message}). Stopping; nothing was recorded for this site.`
+            ? `${site.id}: a model endpoint refused the key or has no credit left (${e.message}). Stopping; nothing was recorded for this site.`
             : `${site.id}: the proxy is unavailable. Stopping; nothing was recorded for this site.`);
         }
       }

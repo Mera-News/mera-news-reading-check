@@ -142,16 +142,16 @@ test('a proxy failure exits 3 and writes nothing for that site', async () => {
   assert.ok(!existsSync(join(out, fileId('bad.com'))));
 });
 
-test('a refused decisions key exits 3 and writes nothing for that site', async () => {
+test('a refused key or an account with no credit left exits 3 and writes nothing for that site', async () => {
   const out = await tmp();
   const input = await sitesFile(out, ['a.com', 'b.com']);
   const { deps, calls } = fakes(() => {
-    throw new KeyRefused('401');
+    throw new KeyRefused('chat.example.com answered 402');
   });
   const { code, lines } = await run(['--out', out, '--input', input, '--concurrency', '1'], deps);
   assert.equal(code, 3);
   assert.equal(calls.sites.length, 1);
-  assert.ok(lines.some((l) => /refused/.test(l)));
+  assert.ok(lines.some((l) => /refused the key or has no credit left \(chat\.example\.com answered 402\)/.test(l)));
   assert.ok(!existsSync(join(out, `${fileId('a.com')}.json`)));
 });
 
