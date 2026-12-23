@@ -218,7 +218,8 @@ blocking overlay took more than one tap to clear or could not be cleared (a box 
   - `blocked`: the site refused the visit (a 403, a bot challenge or captcha, or robots.txt), served
     something else in place of its feed, or was down.
   - `no_articles`: no article links could be found, or every link the feed gave led to a page that is gone.
-  - `not_an_article`: the page given is a home or section page.
+  - `not_an_article`: the page given is a home or section page, or the link leads to a file that is not
+    a web page, such as a PDF or a bare XML file (reason `not_a_web_page`).
   - `excluded`: the site is on the exclusion list the tool was given.
   - `error`: the tool failed.
 

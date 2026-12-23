@@ -669,6 +669,9 @@ async function visit(s, v, index, moved = null) {
     await sideFacts();
   }
 
+  // A PDF, a bare XML or text file: the link leads to no web page, so there is no article to read.
+  const notAPage = () => Object.assign(v, { outcome: 'not_an_article', reason: 'not_a_web_page' });
+
   // 1. Load.
   const started = Date.now();
   let response = null;
@@ -676,6 +679,7 @@ async function visit(s, v, index, moved = null) {
     if (!moved) response = await page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: s.loadMs });
   } catch (error) {
     if (PROXY_ERROR.test(error.message)) throw new ProxyUnavailable(firstLine(error));
+    if (/Download is starting/.test(error.message)) return notAPage();
     const net = error.message.match(/net::(ERR_\w+)/)?.[1];
     // The page did not arrive in time. Slowed, that can be the tool's doing: it is tried once
     // more at full speed. At full speed it is the site that did not answer.
@@ -718,6 +722,7 @@ async function visit(s, v, index, moved = null) {
     v.reason = 'http_451';
     return;
   }
+  if (!/html/.test(await page.evaluate(() => document.contentType))) return notAPage();
   if (rightsReserved({ headers: s.headers, html: await page.content() })) await reserve(s);
 
   // 2. The first screen, at 2 s and at 6 s.
@@ -1041,9 +1046,11 @@ async function attempt(s, proxy, options) {
   const rated = visits.some((v) => ['read', 'wall', 'could_not_clear'].includes(v.outcome));
   // Every link the feed gave leads to a page that is gone: there was no article to read.
   const gone = !rated && visits.every((v) => v.outcome === 'error' && GONE.test(v.reason ?? ''));
+  // A link to a file says nothing about the site while another link says more.
+  const first = visits.find((v) => v.reason !== 'not_a_web_page') ?? visits[0];
   return {
-    status: rated ? 'rated' : gone ? 'no_articles' : visits[0].outcome,
-    ...(!rated && visits[0].reason && { reason: gone ? `article_${visits[0].reason}` : visits[0].reason }),
+    status: rated ? 'rated' : gone ? 'no_articles' : first.outcome,
+    ...(!rated && first.reason && { reason: gone ? `article_${first.reason}` : first.reason }),
     rights_reserved: s.reserved,
     translation,
   };

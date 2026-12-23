@@ -17,6 +17,9 @@ const gated = ld({ '@type': 'NewsArticle', isAccessibleForFree: false, hasPart: 
 const refusal = articlePage({ body: '<p>We are sorry. This website is unavailable in your location. Error 451</p>' });
 
 const routes = {
+  'https://files.test/report.pdf': { contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF' },
+  'https://files.test/alert.xml': { contentType: 'text/xml', body: `<?xml version="1.0"?><alert><info>${paragraphs(12)}</info></alert>` },
+  'https://files.test/story': articlePage(),
   // The site answers with the status for a page withheld for legal reasons.
   'https://legal.test/story': { status: 451, body: refusal },
   // The article reads to its end. Back at the top, the page stops answering.
@@ -130,6 +133,16 @@ describe('what a visit is called', { concurrency: 2 }, () => {
     const dead = await run('dead.test');
     assert.deepEqual([dead.status, dead.reason], ['no_articles', 'article_http_404']);
     assert.equal(score(dead).scores, null);
+  });
+
+  it('reports a link to a file as not an article, and still scores the site from its web pages', async () => {
+    const run = (urls) => checkSite({ browser: web.browser, site: { id: urls[0], urls }, agent, decider: decider(), options: { outDir, fetchText: web.fetchText } });
+    for (const file of ['report.pdf', 'alert.xml']) {
+      const only = await run([`https://files.test/${file}`]);
+      assert.deepEqual([file, only.status, only.reason], [file, 'not_an_article', 'not_a_web_page']);
+    }
+    const mixed = await run(['https://files.test/report.pdf', 'https://files.test/story']);
+    assert.deepEqual([mixed.status, ...mixed.visits.map((v) => v.outcome)], ['rated', 'not_an_article', 'read']);
   });
 
   it('scores a wall the markup declares as a free sign-up when the model is sure its box asks only for that', async () => {
