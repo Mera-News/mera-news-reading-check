@@ -406,6 +406,8 @@ async function visit(s, v, index, moved = null) {
     // The last tap was a refusal, and the page has been opened again after one that led nowhere.
     let refusing = false;
     let reopened = false;
+    // A box that is back with no way out has had its second look.
+    let looked = false;
     // The last tap has not been seen to leave anything up yet.
     let pending = false;
     // A box taken for a notice's next screen, whose way on was tapped just now.
@@ -538,6 +540,13 @@ async function visit(s, v, index, moved = null) {
       // No way out right after a tap: the box may be between two states. Look once more.
       if (button == null && fresh) {
         fresh = false;
+        await settle(1500);
+        continue;
+      }
+      // A box a tap of the tool's own left standing, or took away for a moment, may come back with
+      // its buttons not yet drawn. Look once more.
+      if (button == null && failed && !looked) {
+        looked = true;
         await settle(1500);
         continue;
       }

@@ -16,6 +16,7 @@ const gone = 'window.box.remove()';
 
 const notice = `<p>We use cookies. Read with ads, or refuse them and pay.</p><button onclick="offer()">Refuse and pay</button><button onclick="${gone}">Accept and continue</button>`;
 const settings = `<p>We use cookies to run this site.</p><button onclick="${gone}">I accept</button><button onclick="more()">More options</button>`;
+const lengthy = 'We and our partners use cookies and similar technologies to run this site and to measure it.';
 const support = `<p>Support our reporting. Subscribers read with fewer ads.</p><button>Pay for fewer ads</button><button onclick="${gone}">Read for free</button>`;
 
 const routes = {
@@ -30,10 +31,27 @@ const routes = {
   // The control the model takes for a refusal opens a settings screen. Its way back hides the
   // notice for a moment, then the notice is up again.
   'https://settings.test/story': articlePage({
-    after: `${overlay(settings)}<script>
+    after: `${overlay(`<p>${lengthy}</p>${settings}`)}<script>
       const first = window.box.innerHTML;
       function more() { window.box.innerHTML = '<p>Your choices about cookies.</p><button onclick="back()">Back</button>'; }
       function back() { window.box.style.display = 'none'; window.box.innerHTML = first; setTimeout(() => { window.box.style.display = ''; }, 2500); }
+    </script>`,
+  }),
+
+  // The way back from the settings screen takes the notice down. It returns as the reader scrolls,
+  // and draws its text and links before its buttons.
+  'https://redrawn.test/story': articlePage({
+    after: `${overlay(`<p>${lengthy}</p>${settings}`)}<script>
+      const first = window.box.innerHTML;
+      function more() { window.box.innerHTML = '<p>Your choices about cookies.</p><button onclick="back()">Back</button>'; }
+      function back() {
+        window.box.style.display = 'none';
+        addEventListener('scroll', () => {
+          window.box.innerHTML = '<p>${lengthy}</p><a href="/about">About us</a>';
+          window.box.style.display = '';
+          setTimeout(() => { window.box.innerHTML = first; }, 1000);
+        }, { once: true });
+      }
     </script>`,
   }),
 
@@ -103,6 +121,13 @@ describe('a consent notice whose refusal does not refuse', { concurrency: 2 }, (
     assert.deepEqual(labels(visit), ['More options', 'Back', 'I accept']);
     assert.deepEqual(visit.blockers.map(facts), [accepted]);
     assert.deepEqual(criteria.popups, { score: 65, deductions: ['overlay_at_load'] });
+  });
+
+  it('looks again at a notice that is back and still drawing itself, and accepts', async () => {
+    const { visit } = await check('redrawn.test');
+    assert.equal(visit.outcome, 'read');
+    assert.deepEqual(labels(visit), ['More options', 'Back', 'I accept']);
+    assert.deepEqual(visit.blockers.map((b) => [b.cleared, b.compliant_consent, b.has_reject]), [[true, false, false]]);
   });
 
   it('takes the free way on a second box that the refusal put up, on this article and on the next', async () => {
