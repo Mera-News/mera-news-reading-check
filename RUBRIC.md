@@ -1,6 +1,6 @@
 # The reading check rubric
 
-Rubric version: 5
+Rubric version: 6
 
 This is how a news article page is judged. It is the single source for every score the tool
 reports. `src/score.mjs` implements exactly what is written here, and a result carries the rubric
@@ -185,7 +185,9 @@ No criterion goes below 0.
 ## The overall score
 
 The weighted mean of the criteria that were rated, with the weights rescaled over those criteria.
-There is an overall score whenever at least one criterion was rated.
+There is an overall score only when Pop-ups and overlays was rated on at least one visit. Ads, a
+paywall or the structure alone say nothing about what stood between the reader and the article, so
+a site with only those has no overall score. Its rated criteria are still reported.
 
 **Cap.** The overall score is capped at 40 when, on 2 or more of the site's visits, either a
 blocking overlay took more than one tap to clear or could not be cleared (a box passed by watching its ad is not one), or the reader met a wall with nothing readable.
@@ -223,7 +225,8 @@ blocking overlay took more than one tap to clear or could not be cleared (a box 
   - `excluded`: the site is on the exclusion list the tool was given.
   - `error`: the tool failed.
 
-  A site that was reached and had article pages always has a score. Within it, a criterion is not
+  A site that was reached and had article pages has its criteria rated, and an overall score when
+  Pop-ups is one of them. Within it, a criterion is not
   rated for a visit only for its own reason: `ads_not_served`, a translate pass that could not be
   run, `could_not_clear` for Paywall, or `timeout` for Pop-ups when a visit that read the article
   ran out of time before the wait at the top was done.

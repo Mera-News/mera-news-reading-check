@@ -283,7 +283,7 @@ export class ProxyUnavailable extends Error {}
 ### `src/score.mjs`, `src/findings.mjs`, `src/report.mjs`
 
 ```js
-export const RUBRIC_VERSION = 5;
+export const RUBRIC_VERSION = 6;
 export function score(result)                 // -> { scores: Scores, lead: Lead }
 export function lost(result)                  // -> [{ criterion, key, points }], used by findings
 export function findings(result, scores)      // -> Finding[]: { criterion, key, text, values, guide }

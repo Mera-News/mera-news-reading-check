@@ -80,7 +80,7 @@ test('a stored result from an earlier rubric loses nothing for the translator ch
     apple: { source: 'kn', target: 'en', supported: false },
   });
   const { scores } = score(site([visit()], old));
-  assert.equal(scores.rubric_version, 5);
+  assert.equal(scores.rubric_version, 6);
   assert.deepEqual(scores.criteria.translation, { score: 100, deductions: [] });
 });
 
@@ -139,9 +139,11 @@ test('weights rescale when a criterion is not rated', () => {
   assert.equal(scores.overall, Math.round((100 * 25 + 100 * 20 + 50 * 20 + 100 * 20) / 85));
 });
 
-test('one rated criterion is enough for an overall', () => {
+test('Pop-ups alone is enough for an overall', () => {
   const v = visit({ ads: { ...visit().ads, served: false }, structure: null, paywall: null });
   const { scores } = score(site([v], null));
+  const unopened = visit({ outcome: 'could_not_clear', paywall: null, structure: null });
+  assert.equal(score(site([unopened], null)).scores.overall, null);
   assert.equal(scores.overall, 100);
   assert.equal(scores.capped, false);
 });

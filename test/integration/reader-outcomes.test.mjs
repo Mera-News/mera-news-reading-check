@@ -33,6 +33,11 @@ const routes = {
   'https://stale.test/two': articlePage(),
   'https://dead.test/feed': { contentType: 'application/rss+xml', body: '<rss><channel><item><link>https://dead.test/a</link></item><item><link>https://dead.test/b</link></item></channel></rss>' },
 
+  // A consent notice whose one button does nothing. It never goes, and no article is read.
+  'https://stuck-notice.test/story': articlePage({
+    after: '<div style="position:fixed;inset:0;background:#fff;z-index:9;padding:24px"><p>We use cookies to run this site.</p><button>Reject all</button></div>',
+  }),
+
   // Declared as not free, and cut after three paragraphs by a box that asks for a free account.
   'https://free-account.test/story': articlePage({ head: gated, body: `${paragraphs(3)}<div><h2>Keep reading. It is free.</h2><a href="/join">Create a free account</a></div>` }),
 };
@@ -87,7 +92,27 @@ async function check(host, { model = decider(), ...options } = {}) {
   return { result, visit: result.visits[0], criteria: score(result).scores?.criteria };
 }
 
+// Reads the box as a consent notice that offers a refusal.
+const consent = () => ({
+  backend: 'local', model: 'fake', fallback: async () => null,
+  decide: async ({ state, questions }) => (questions.level ? null : {
+    kind: choice('consent'),
+    has_reject: { type: 'noul', yes: 0.9, confidence: 0.9 },
+    button: choice(Object.keys(state.buttons)[0]),
+    proceed: choice('none'),
+  }),
+});
+
 describe('what a visit is called', { concurrency: 2 }, () => {
+  it('gives no overall score when the article never opened, though its ads could be counted', async () => {
+    const { result, visit } = await check('stuck-notice.test', { model: consent() });
+    assert.equal(visit.outcome, 'could_not_clear');
+    const { scores } = score(result);
+    assert.equal(scores.criteria.ads.score, 100);
+    assert.equal(scores.criteria.popups.score, null);
+    assert.equal(scores.overall, null);
+  });
+
   it('reports a page withheld from the reader\'s region as blocked, by its status or by the page it is sent to', async () => {
     for (const host of ['legal.test', `http://127.0.0.1:${region.address().port}`]) {
       const { result, visit } = await check(host);

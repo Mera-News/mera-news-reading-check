@@ -1,5 +1,5 @@
 // Facts to scores, exactly as RUBRIC.md says. Pure: no I/O.
-export const RUBRIC_VERSION = 5;
+export const RUBRIC_VERSION = 6;
 
 const D = (criterion, points, label) => ({ criterion, points, label });
 export const DEDUCTIONS = {
@@ -177,7 +177,8 @@ export function score(result) {
   const live = CRITERIA.filter((c) => criteria[c].score !== null);
   let overall = null;
   let capped = false;
-  if (live.length >= 1) {
+  // Pop-ups is rated only where an article page opened as a reader meets it: without it there is nothing to sum up.
+  if (criteria.popups.score !== null) {
     const w = live.reduce((a, c) => a + WEIGHTS[c], 0);
     overall = live.reduce((a, c) => a + criteria[c].score * WEIGHTS[c], 0) / w;
     capped = result.visits.filter(blocking).length >= 2;
