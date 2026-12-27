@@ -22,6 +22,8 @@ export const blocker = (over = {}) => ({
   step: 'blocked_1', trigger: 'load', kind: 'newsletter', kind_by: 'rule', kind_confidence: 1, coverage: 0.6, text: '', frame: 'top',
   has_reject: false, compliant_consent: false, taps_to_clear: 1, cleared: true, returned: false, ...over,
 });
+export const layer = (over = {}) => ({ first_seen: 'arrive_6s', kind: 'box', share: 0.06, box: { top: 0, bottom: 50, left: 0, right: 412 }, close: true, text: '', ...over });
+const look = (floating, covered = floating) => ({ step: 'linger', covered, floating });
 const withAds = (o) => (v) => ({ ...v, ads: { ...v.ads, ...o } });
 const withStruct = (o) => (v) => ({ ...v, structure: { ...v.structure, ...o } });
 const withPay = (level) => (v) => ({ ...v, paywall: { ...v.paywall, level } });
@@ -34,6 +36,9 @@ const rows = [
   ['overlay_many_taps', (v) => ({ ...v, blockers: [blocker({ taps_to_clear: 2 })] }), null, 50],
   ['overlay_returned', (v) => ({ ...v, blockers: [blocker({ returned: true })] }), null, 50],
   ['overlay_ad_gate', (v) => ({ ...v, blockers: [blocker({ kind: 'ad_gate', trigger: 'idle', ad_wait_ms: 31_000 })] }), null, 70],
+  ['layers_cover', (v) => ({ ...v, looks: [look(0.05), look(0.31), look(0.2)] }), null, 30],
+  ['layers_many', (v) => ({ ...v, layers: [layer(), layer()] }), null, 15],
+  ['layers_many', (v) => ({ ...v, layers: Array.from({ length: 6 }, () => layer()) }), null, 45],
   ['body_tap_opened', (v) => ({ ...v, body_tap: { new_tab: true, navigated: false, overlay: false } }), null, 40],
   ['notification_ask', (v) => ({ ...v, native_asks: { notification: true, install: false } }), null, 15],
   ['install_prompt', (v) => ({ ...v, native_asks: { notification: false, install: true } }), null, 10],
@@ -72,6 +77,12 @@ for (const [key, fv, ft, pts] of rows) {
   });
 }
 
+test('one small box, the site\'s own bars, ads, buttons and a notice that can be refused cost nothing', () => {
+  const kinds = ['box', 'bar', 'bar', 'ad', 'ad', 'button', 'consent'];
+  const { scores } = score(site([visit({ looks: [look(0.3, 0.5)], layers: kinds.map((kind) => layer({ kind })) })]));
+  assert.deepEqual(scores.criteria.popups, { score: 100, deductions: [] });
+});
+
 test('a stored result from an earlier rubric loses nothing for the translator checks it carries', () => {
   const old = trans({
     selection_blocked: true,
@@ -80,7 +91,7 @@ test('a stored result from an earlier rubric loses nothing for the translator ch
     apple: { source: 'kn', target: 'en', supported: false },
   });
   const { scores } = score(site([visit()], old));
-  assert.equal(scores.rubric_version, 6);
+  assert.equal(scores.rubric_version, 7);
   assert.deepEqual(scores.criteria.translation, { score: 100, deductions: [] });
 });
 

@@ -111,8 +111,10 @@
         }
         const width = viewport?.width ?? innerWidth;
         const height = viewport?.height ?? innerHeight;
-        const boxes = outermost(new Set([...matched, ...frames]))
-          .filter(big)
+        const shown = outermost(new Set([...matched, ...frames])).filter(big);
+        // Read by inpage/overlays.js, to tell a floating ad from the other things that float.
+        window[Symbol.for('reading-check.ads')] = shown;
+        const boxes = shown
           .map((el) => {
             const r = el.getBoundingClientRect();
             const sticky = pinned(el);

@@ -171,6 +171,17 @@ export async function findBlocker(page, article)
 // (drawn in a closed shadow tree, found by where its host answers a touch); else, with none of
 // those, the one drawing with no text and no name that a finger can hit in the top right corner of the box.
 
+// Everything that floats over the page right now, however small.
+export async function findLayers(page, article, blocked)
+// -> { covered, floating, over, layers: [{ id, kind, share, box, close, text, ad }] }
+//    Call watchAds(...).boxes() first: ads are told by the look it took. blocked: findBlocker's box is up, or one was left standing.
+//    covered, floating: see Look in src/types.mjs. over: everything but the site's own bars and ads.
+//    Shares are points of a 16 by 64 grid that show something the layer draws: a wrapper that draws
+//    nothing covers nothing. kind 'overlay' is a box that covers the article alone, and what stands on it.
+//    A layer is an element that is fixed, sticky away from its own place, or modal (absolute only on a
+//    locked page). A frame in one is asked for its words and its close control.
+export function recordLook(visit, step, seen, at_ms)     // adds one look to visit.looks and visit.layers
+
 export async function tapButton(page, blocker, index)     // taps it; resolves when the page settles
 ```
 
@@ -283,7 +294,7 @@ export class ProxyUnavailable extends Error {}
 ### `src/score.mjs`, `src/findings.mjs`, `src/report.mjs`
 
 ```js
-export const RUBRIC_VERSION = 6;
+export const RUBRIC_VERSION = 7;
 export function score(result)                 // -> { scores: Scores, lead: Lead }
 export function lost(result)                  // -> [{ criterion, key, points }], used by findings
 export function findings(result, scores)      // -> Finding[]: { criterion, key, text, values, guide }
@@ -303,7 +314,8 @@ reading-check --feed <feed-url>           check one site from its feed
 reading-check --input sites.jsonl         check many sites, one JSON SiteInput per line
 reading-check collect --out <dir>         build results.jsonl and index.html from <dir>/*.json
 reading-check rescore --out <dir>         score the scored results from an earlier rubric version again,
-                                          with no visit
+                                          with no visit. One from before the floating layers were
+                                          recorded is left as it is: it needs a new visit
 
 --out <dir>              output folder (default: out)
 --agent <text>           user agent suffix (default names this tool and links this repository)
@@ -444,8 +456,14 @@ For each article, in order. A screenshot is taken at every step named in bracket
    box is the nearest ancestor of the headline that holds a screen of content and is not the body.
    The visit then carries `article` in `low_confidence`.
 5. Tap plain body text once [body_tap]. Nothing should open.
-6. Scroll back up quickly and wait until the page is quiet, 10 s at most [linger].
+6. Scroll back up quickly, wait until the page is quiet, 10 s at most, and then until the page has been
+   open for 30 s (`openMs`), looking every 5 s: some sites put boxes over the article 10 to 25 s
+   after it opened, and a short article is read to its end before that [linger].
 7. Resize once to 320 px wide and check for sideways scroll (`measureStructure` does it).
+
+What floats over the page is looked at (`findLayers`) after 2 s and 6 s, at the start, after every scroll
+step, when a box is first met, and through the wait at the top. A big box is cleared before the look,
+so it is charged once. The first time the layers together pass the rubric's 30% a picture is kept [layers].
 
 Every screenshot is a 60 quality JPEG at CSS scale, so 412 px wide whatever the device scale factor.
 Once per visit, when the article has been read to its end or the walk stops (`wall`,

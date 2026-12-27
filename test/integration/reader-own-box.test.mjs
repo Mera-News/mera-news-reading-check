@@ -82,7 +82,7 @@ after(() => web?.browser.close());
 
 async function check(host) {
   const site = { id: host, urls: [`https://${host}/story`] };
-  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, fetchText: web.fetchText } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, fetchText: web.fetchText, openMs: 0 } });
   return { visit: result.visits[0], criteria: score(result).scores?.criteria };
 }
 const labels = (visit) => visit.taps.filter((t) => t.purpose === 'dismiss').map((t) => t.label);

@@ -1,5 +1,5 @@
 // Facts to scores, exactly as RUBRIC.md says. Pure: no I/O.
-export const RUBRIC_VERSION = 6;
+export const RUBRIC_VERSION = 7;
 
 const D = (criterion, points, label) => ({ criterion, points, label });
 export const DEDUCTIONS = {
@@ -9,6 +9,8 @@ export const DEDUCTIONS = {
   overlay_many_taps: D('popups', 15, 'Overlay took more than one tap to clear'),
   overlay_returned: D('popups', 15, 'Overlay came back after being cleared'),
   overlay_ad_gate: D('popups', 45, 'Overlay let the reader on only after an ad'),
+  layers_cover: D('popups', 30, 'Floating layers together cover more than 30% of the screen'),
+  layers_many: D('popups', 45, 'More than one floating box to close'),
   body_tap_opened: D('popups', 40, 'Tapping article text opened something'),
   notification_ask: D('popups', 15, 'Asked for notification permission'),
   install_prompt: D('popups', 10, 'App install prompt'),
@@ -55,6 +57,12 @@ function popups(v) {
     else if (b.taps_to_clear > 1 || (!b.cleared && v.outcome === 'could_not_clear')) out.push(['overlay_many_taps', 15]);
     if (b.returned) out.push(['overlay_returned', 15]);
   }
+  // An ad that covered the article and can only be made smaller was never closed.
+  if (v.layers?.some((l) => l.shrunk_from) && !out.some(([k]) => k === 'overlay_many_taps')) out.push(['overlay_many_taps', 15]);
+  // Visits from before the looks were kept have none of these.
+  if (v.looks?.some((l) => l.floating > 0.3)) out.push(['layers_cover', 30]);
+  const boxes = v.layers?.filter((l) => l.kind === 'box').length ?? 0;
+  if (boxes > 1) out.push(['layers_many', Math.min(45, 15 * (boxes - 1))]);
   const t = v.body_tap;
   if (t && (t.new_tab || t.navigated || t.overlay)) out.push(['body_tap_opened', 40]);
   if (v.native_asks.notification) out.push(['notification_ask', 15]);

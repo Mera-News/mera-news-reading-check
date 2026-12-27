@@ -114,7 +114,7 @@ after(async () => {
 async function check(host, paths = ['/story']) {
   const base = host.startsWith('http') ? host : `https://${host}`;
   const site = { id: host, urls: paths.map((p) => `${base}${p}`) };
-  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, fetchText: web.fetchText } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, fetchText: web.fetchText, openMs: 0 } });
   return { result, visit: result.visits[0], criteria: score(result).scores?.criteria };
 }
 const labels = (visit) => visit.taps.filter((t) => t.purpose === 'dismiss').map((t) => t.label);

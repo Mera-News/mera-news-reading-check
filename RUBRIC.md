@@ -1,6 +1,6 @@
 # The reading check rubric
 
-Rubric version: 6
+Rubric version: 7
 
 This is how a news article page is judged. It is the single source for every score the tool
 reports. `src/score.mjs` implements exactly what is written here, and a result carries the rubric
@@ -24,7 +24,8 @@ These are reported first because they are what a reader feels. They are not scor
   the goal. It is the path the tool found, so it can be higher than the true minimum. Every tap is
   listed.
 - **First screen**: how the first screen divides between the article, ads, overlays and the site's
-  own chrome, and whether the headline is visible.
+  own chrome, and whether the headline is visible. Overlays are everything that floats over the page,
+  of any size, except the site's own bars and ads.
 - **Scroll cost**: screens of scrolling needed to finish, against screens of actual article.
 
 ## The five criteria
@@ -33,15 +34,18 @@ Each is scored 0 to 100 per article visit and averaged across the site's visits 
 
 ### 1. Pop-ups and overlays (weight 25)
 
-An overlay is anything that sits on top of the article and covers more than 30% of the screen.
-Start at 100 and subtract, per overlay that is not a compliant consent notice:
+Two things are judged: a box big enough to cover the article alone, and what floats over the article
+together.
+
+**One big box.** An overlay is anything that sits on top of the article and covers more than 30% of the
+screen. Start at 100 and subtract, per overlay that is not a compliant consent notice:
 
 | What happened | Points |
 |---|---|
 | It was there at load | 35 |
 | It appeared on scroll | 30 |
 | It appeared while the reader was idle | 25 |
-| It took more than one tap to clear, or could not be cleared at all | 15 more |
+| It took more than one tap to clear, or could not be cleared at all. An ad that its close mark only makes smaller could not be cleared, unless what is left is as small as a button | 15 more |
 | It came back after being cleared | 15 more |
 | The only way past it was to watch an ad | 45 more |
 
@@ -55,6 +59,32 @@ shown is a box like any other. The taps the ad takes are not charged again as "m
 visit does not count toward the overall cap. The time the reader was made to wait is recorded. An
 ad that is still up when the wait is over leaves a box that could not be cleared. A box of this
 kind that also has a close control of its own is closed by that, and is a box like any other.
+
+**Layers together.** Small boxes, bars and ads cover the article as surely as one big box when there
+are enough of them, and each has to be closed by itself. Also subtract, once per visit:
+
+| What happened | Points |
+|---|---|
+| Everything that floats over the page covers more than 30% of the screen together, at any one look | 30 |
+| More than one floating box in the visit | 15 for each after the first, 45 at most |
+
+- **When it is looked at.** After 2 seconds and 6 seconds, at the start of the article, after every step
+  of the scroll, back at the top, and then every 5 seconds until the page has been open for 30 seconds.
+  The result lists every look with its time and the share covered, and every layer with its share, the
+  look it was first seen at, its kind and whether it has a close control.
+- **The share** is the part of the screen under any of them. Where two lie over each other the screen is
+  counted once. What an overlay above was charged for is left out.
+- **What is never counted:** the site's own header at the top edge, up to a quarter of the screen; one
+  navigation bar at the bottom edge, up to a tenth of it; and a consent notice that can be refused. A bar with
+  something to close is a box, unless it is the header with the link to the front page.
+- **What counts for the share and not as a box:** a sticky ad, whose size is judged under Ads, and
+  anything as small as a button (under 2% of the screen, with nothing to close).
+- **One box is free.** A small banner that is easy to close is what Google's guidance asks for in place
+  of a pop-up. Every further one is one more tap, and costs what a second tap costs above. A page
+  that draws its box again, or shows several one after another in one place, has one box there.
+
+Anchor: the Better Ads Standards name 30% of the screen as the line for a large sticky ad on a phone. The
+line here is the same, for everything that sticks together.
 
 Also subtract:
 
@@ -246,4 +276,5 @@ built-in rules alone, and the result says so.
 
 Any change to a threshold, a point value, a weight or a cap raises the rubric version. Scores are
 computed from stored facts, so old results can be scored again under a new version without
-visiting the site.
+visiting the site, as long as they hold the facts. Results from before rubric 7 do not say what floated
+over the article beside a big box: they keep their score and their version until the next visit.

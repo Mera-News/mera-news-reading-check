@@ -4,7 +4,7 @@ import path from 'node:path';
 import { findArticles, looksLikeArticle, rightsReserved } from './articles.mjs';
 import { openSession, proxyFor } from './browser.mjs';
 import { watchAds } from './detect/ads.mjs';
-import { findBlocker, tapButton } from './detect/overlays.mjs';
+import { findBlocker, findLayers, recordLook, tapButton } from './detect/overlays.mjs';
 import { readPaywall } from './detect/paywall.mjs';
 import { nativeAsks, openedElsewhere, readSpeed } from './detect/signals.mjs';
 import { afterArticle, bodyTapPoint, findContinue, locateArticle, measureStructure, screenShare } from './detect/structure.mjs';
@@ -36,6 +36,11 @@ const WALL_BOX_SURE = 0.8;
 const AD_WAIT_MS = 60_000;
 const AD_POLL_MS = 2000;
 const AD_QUIET_MS = 30_000;
+// How long a page is kept open before the last look, and how often it is looked at while the reader
+// waits: some sites put boxes over the article 10 to 25 seconds after it opened, and a short article
+// is read to its end before that.
+const OPEN_MS = 30_000;
+const WAIT_LOOK_MS = 5000;
 const PROXY_ERROR = /ERR_PROXY_|ERR_TUNNEL_CONNECTION_FAILED/;
 const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot|Client Challenge)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource|perfdrive\.com|Radware Block Page|think that you are a bot|confirm you are human|awswaf|Enter the characters seen in the image/i;
 // A captcha frame or widget on the page. The tool never solves one.
@@ -59,7 +64,7 @@ function within(ms, work) {
 
 const blank = (url) => ({
   url, final_url: url, opened_url: url, http_status: null, headline: '', outcome: 'error', taps_to_read: null, taps: [],
-  first_screen: null, blockers: [], body_tap: null, native_asks: { notification: false, install: false },
+  first_screen: null, blockers: [], looks: [], layers: [], body_tap: null, native_asks: { notification: false, install: false },
   ads: null, paywall: null, structure: null, speed: null, shots: [], low_confidence: [],
 });
 
@@ -208,6 +213,7 @@ const markedArticle = (page, wide = false) => page.evaluate((wide) => {
 // walk starts again on the page as it stands, with the status the first load had.
 async function visit(s, v, index, moved = null) {
   const { page } = s.session;
+  const started = Date.now();
   const size = page.viewportSize();
   // A page with no phone viewport is laid out wide and shown small: its screen is taller than the phone's, in its own pixels.
   let vh = size.height;
@@ -236,6 +242,24 @@ async function visit(s, v, index, moved = null) {
     const saved = await page.screenshot({ path: path.join(s.dir, file), type: 'jpeg', quality: 60, scale: 'css', ...extra }).then(() => true, () => false);
     if (saved && !v.shots.some((x) => x.step === step)) v.shots.push({ step, file, label });
     return saved ? path.join(s.dir, file) : null;
+  }
+
+  // Records everything that floats over the page at this step, and keeps a picture the first time
+  // it covers more than the rubric's 30% of the screen.
+  async function look(step, blocked = v.blockers.some((b) => !b.cleared)) {
+    const boxes = await s.ads.boxes(article);
+    const seen = await findLayers(page, article, blocked);
+    recordLook(v, step, seen, Date.now() - started);
+    if (seen.floating > 0.3) await (v.shots.some((x) => x.step === 'layers') || shot('layers', 'Layers over the article'));
+    return { ...seen, boxes };
+  }
+
+  // How the first screen divides, with what floats over it.
+  async function firstScreen(step) {
+    article = await locate();
+    const blocker = await findBlocker(page, article);
+    const { over, boxes } = await look(step, !!blocker);
+    return screenShare(page, article, boxes, { coverage: Math.max(blocker?.coverage ?? 0, over) });
   }
 
   async function judge(found, image, step) {
@@ -509,6 +533,7 @@ async function visit(s, v, index, moved = null) {
         };
         v.blockers.push(entry);
         run.push(entry);
+        await look(entry.step, true);
         if (!text && !found.buttons.length) bare.add(entry);
         for (const k of j.low) if (k !== 'button' && k !== 'proceed') low(`blocker_${n}.${k}`);
       }
@@ -682,7 +707,6 @@ async function visit(s, v, index, moved = null) {
   const notAPage = () => Object.assign(v, { outcome: 'not_an_article', reason: 'not_a_web_page' });
 
   // 1. Load.
-  const started = Date.now();
   let response = null;
   try {
     if (!moved) response = await page.goto(v.url, { waitUntil: 'domcontentloaded', timeout: s.loadMs });
@@ -737,12 +761,10 @@ async function visit(s, v, index, moved = null) {
   // 2. The first screen, at 2 s and at 6 s.
   await settle(started + 2000 - Date.now());
   await shot('arrive_2s', 'After 2 seconds');
-  article = await locate();
-  const at_2s = await screenShare(page, article, await s.ads.boxes(article), await findBlocker(page, article));
+  const at_2s = await firstScreen('arrive_2s');
   await settle(started + 6000 - Date.now());
   await shot('arrive_6s', 'After 6 seconds');
-  article = await locate();
-  const at_6s = await screenShare(page, article, await s.ads.boxes(article), await findBlocker(page, article));
+  const at_6s = await firstScreen('arrive_6s');
   let headline_visible = false;
   if (await looksLikeArticle(page)) {
     headline_visible = article ? await headlineVisible(page, article.headline) : false;
@@ -785,6 +807,7 @@ async function visit(s, v, index, moved = null) {
 
   // 4. Scroll to the last paragraph.
   await shot('start', 'Start of the article');
+  await look('start');
   vh = await page.evaluate(() => innerHeight);
   let scrolled = 0;
   // Where the page ended, when it ended before the article's box did.
@@ -868,6 +891,7 @@ async function visit(s, v, index, moved = null) {
     await settle(400);
     const taps = v.taps.length;
     if (!(await clear('scroll'))) return stuck();
+    await look(`scroll_${step + 1}`);
     // A box that came up can hold the page where it was: after a tap on it the reader scrolls again.
     if (v.taps.length > taps) lastY = -1;
   }
@@ -951,8 +975,16 @@ async function visit(s, v, index, moved = null) {
   // 6. Back to the top, then wait for the page to go quiet.
   await page.evaluate(() => scrollTo(0, 0));
   await Promise.all([settle(3000), page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {})]);
+  await clear('idle');
+  await look('top');
+  for (let left; (left = started + s.openMs - Date.now()) > 0;) {
+    await settle(Math.min(left, WAIT_LOOK_MS));
+    await clear('idle');
+    await look('wait');
+  }
   await shot('linger', 'Back at the top, waiting');
   await clear('idle');
+  await look('linger');
 
   // 7. measureStructure makes the one resize to 320 px itself.
   article = (await locate()) ?? article;
@@ -965,7 +997,7 @@ async function visit(s, v, index, moved = null) {
 
 async function attempt(s, proxy, options) {
   const { browser, site, agent } = s;
-  Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS, loadMs: options.loadMs ?? LOAD_MS, recordDir: options.recordDir ?? null });
+  Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS, openMs: options.openMs ?? OPEN_MS, loadMs: options.loadMs ?? LOAD_MS, recordDir: options.recordDir ?? null });
   const visits = [];
   s.result.visits = visits;
   s.asked = 0;

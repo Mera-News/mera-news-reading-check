@@ -33,7 +33,7 @@
  * @typedef {Object} ScreenShare
  * @property {number} article
  * @property {number} ads
- * @property {number} overlay
+ * @property {number} overlay  Everything that floats over the page except the site's own bars and ads.
  * @property {number} chrome   The site's own header, navigation and bars.
  */
 
@@ -64,6 +64,31 @@
  * @property {boolean} returned          It came back after being cleared.
  * @property {number} [ad_wait_ms]       Set on an ad_gate whose control was tapped and showed an ad: how long the reader
  *                                       was made to wait, until the ad was gone or the wait was given up.
+ */
+
+/**
+ * How much of the screen was under what floats over the page, at one moment. Shares are 0 to 1, each point counted once.
+ * @typedef {Object} Look
+ * @property {string} step      'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'start' | 'scroll_N' | 'top' | 'wait' | 'linger'
+ * @property {number} at_ms     Time since the page was asked for.
+ * @property {number} covered   Everything that floats, the site's own bars and a big box too.
+ * @property {number} floating  What the rubric counts: without the site's own bars, a consent notice that
+ *                              can be refused, and an overlay charged as a Blocker.
+ */
+
+/**
+ * Something that floats over the page and does not cover the article by itself.
+ * @typedef {Object} Layer
+ * @property {string} first_seen   The step of the look that first saw it.
+ * @property {'bar'|'ad'|'consent'|'button'|'box'} kind
+ *   bar: the site's own header or its one navigation bar. consent: a notice with a refusal.
+ *   button: under 2% of the screen with nothing to close. box: anything else a reader has to close.
+ * @property {number} share        Largest share of the screen seen, 0 to 1.
+ * @property {{top: number, bottom: number, left: number, right: number}} box   In the viewport, where it was largest.
+ * @property {boolean} close       It has a close control.
+ * @property {string} text         Its own text, at most 200 characters.
+ * @property {number} [shrunk_from]  Set on an ad that covered more than 30% of the screen and was still there, smaller,
+ *                                 after its close mark was tapped: the share it had.
  */
 
 /**
@@ -127,7 +152,7 @@
 
 /**
  * @typedef {Object} Shot
- * @property {string} step   'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'cleared_N' | 'start' | 'middle' | 'end' | 'body_tap' | 'linger' | 'full'
+ * @property {string} step   'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'cleared_N' | 'start' | 'middle' | 'end' | 'body_tap' | 'linger' | 'layers' | 'full'
  * @property {string} file   Path relative to the site's output folder.
  * @property {string} label  Short caption for the report.
  */
@@ -157,6 +182,8 @@
  * @property {Tap[]} taps
  * @property {{at_2s: ScreenShare, at_6s: ScreenShare, headline_visible: boolean}|null} first_screen
  * @property {Blocker[]} blockers
+ * @property {Look[]} looks                     Absent in results from before rubric 7.
+ * @property {Layer[]} layers                   Absent in results from before rubric 7.
  * @property {{new_tab: boolean, navigated: boolean, overlay: boolean}|null} body_tap
  * @property {{notification: boolean, install: boolean}} native_asks
  * @property {AdsFacts|null} ads

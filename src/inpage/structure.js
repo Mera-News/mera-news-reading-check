@@ -169,11 +169,17 @@ function share(selector, adBoxes, coverage, vw, vh) {
 
   let chrome = 0;
   const bars = [];
+  // What floats over the page and is not the site's own bar is an overlay (inpage/overlays.js).
+  const kinds = window[Symbol.for('reading-check.layers')]?.kinds;
   for (const el of document.body.querySelectorAll('*')) {
     if (art && (art.contains(el) || el.contains(art) || (headline && el.contains(headline)))) continue;
     const position = getComputedStyle(el).position;
     const landmark = el.matches('header, nav, footer, [role="banner"], [role="navigation"], [role="contentinfo"]');
     if ((!landmark && position !== 'fixed' && position !== 'sticky') || bars.some((bar) => bar.contains(el))) continue;
+    if (['box', 'button'].includes(kinds?.get(el))) {
+      bars.push(el);
+      continue;
+    }
     const r = el.getBoundingClientRect();
     const seen = inView(r);
     // Anything over 30% of the screen is an overlay, not a bar.

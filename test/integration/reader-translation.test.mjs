@@ -36,7 +36,7 @@ const decider = {
 
 async function check(host) {
   const site = { id: host, urls: [`https://${host}/story`] };
-  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, fetchText: web.fetchText } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, fetchText: web.fetchText, openMs: 0 } });
   return { t: result.translation, criteria: score(result).scores?.criteria };
 }
 

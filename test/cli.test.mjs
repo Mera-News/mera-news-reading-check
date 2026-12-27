@@ -191,12 +191,12 @@ test('collect builds results.jsonl and index.html', async () => {
   assert.ok((await readdir(out)).includes('results.jsonl'));
 });
 
-test('rescore scores again, under the current rubric, only the scored results from an earlier one', async () => {
+test('rescore scores again, under the current rubric, only the scored results from an earlier one that hold the facts it needs', async () => {
   const out = await tmp();
-  const stored = { 'a.com': 4, 'b.com': 5, 'c.com': null };
+  const stored = { 'a.com': 4, 'b.com': 5, 'c.com': null, 'd.com': 4 };
   for (const [id, version] of Object.entries(stored)) {
     const scores = version ? { rubric_version: version, overall: 50 } : null;
-    await writeFile(join(out, `${fileId(id)}.json`), JSON.stringify({ id, status: version ? 'rated' : 'blocked', checked_at: 'then', visits: [], scores }));
+    await writeFile(join(out, `${fileId(id)}.json`), JSON.stringify({ id, status: version ? 'rated' : 'blocked', checked_at: 'then', visits: [{ outcome: 'read', ...(id !== 'd.com' && { looks: [] }) }], scores }));
   }
   const { deps } = fakes();
   deps.RUBRIC_VERSION = 5;
@@ -210,5 +210,5 @@ test('rescore scores again, under the current rubric, only the scored results fr
     assert.equal(r.checked_at !== 'then', rescored, id);
     assert.equal(existsSync(join(out, fileId(id), 'report.html')), rescored, id);
   }
-  assert.deepEqual(lines, ['1 sites scored again under rubric version 5.']);
+  assert.deepEqual(lines, ['1 sites scored again under rubric version 5. 1 need a new visit: their results do not say what floats over the article.']);
 });

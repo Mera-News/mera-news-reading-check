@@ -49,7 +49,7 @@ after(() => web?.browser.close());
 
 const check = (host, { urls = [`https://${host}/story`], ...options } = {}) => checkSite({
   browser: web.browser, site: { id: host, urls }, agent, decider: options.decider ?? decider,
-  options: { outDir, fetchText: web.fetchText, recordDir, ...options },
+  options: { outDir, fetchText: web.fetchText, openMs: 0, recordDir, ...options },
 });
 const recorded = async (host) => (existsSync(recordDir) ? (await readdir(recordDir)).filter((f) => f.startsWith(fileId(host))) : []);
 

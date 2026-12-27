@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, devices } from 'playwright';
-import { findBlocker, tapButton } from '../../src/detect/overlays.mjs';
+import { findBlocker, recordLook, tapButton } from '../../src/detect/overlays.mjs';
 
 const ARTICLE = `<article><h1>Headline</h1>${'<p>Body text of the story, long enough to fill a line or two.</p>'.repeat(40)}</article>`;
 const doc = (body, style = '') =>
@@ -296,4 +296,24 @@ test('a control that another box half covers is tapped where a touch reaches it'
   assert.deepEqual(b.buttons.map((x) => x.label), ['Reject all']);
   await tapButton(page, b, 0);
   assert.equal(await findBlocker(page, article), null);
+});
+
+test('a layer keeps one entry over the looks, and becomes what it turns out to be', () => {
+  const at = (id, over = {}) => ({ id, kind: 'box', share: 0.06, box: { top: 0, bottom: 50, left: 0, right: 412 }, close: false, text: id, ad: false, ...over });
+  const kinds = (...looks) => {
+    const visit = { looks: [], layers: [] };
+    looks.forEach((layers, i) => recordLook(visit, `scroll_${i}`, { covered: 0, floating: 0, layers }));
+    return visit.layers.map((l) => l.kind + (l.shrunk_from ? ' shrunk' : ''));
+  };
+  // A header half off the screen, on a page moved sideways, looks like a box for one look.
+  assert.deepEqual(kinds([at('a')], [at('a', { kind: 'bar' })]), ['bar']);
+  assert.deepEqual(kinds([at('a', { kind: 'bar' })], [at('a', { close: true })]), ['box']);
+  // Another element in the same place, once the first is gone.
+  assert.deepEqual(kinds([at('a')], [at('b')]), ['box']);
+  assert.deepEqual(kinds([at('a', { kind: 'bar' })], [at('b')]), ['box']);
+  assert.deepEqual(kinds([at('a')], [at('a'), at('b')]), ['box', 'box']);
+  const big = at('a', { kind: 'overlay', share: 0.45, ad: true });
+  assert.deepEqual(kinds([big], [at('a', { kind: 'ad', share: 0.13 })]), ['ad shrunk']);
+  // Folded away to a tab: that is closed.
+  assert.deepEqual(kinds([big], [at('a', { kind: 'ad', share: 0.006 })]), ['ad']);
 });

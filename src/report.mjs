@@ -15,6 +15,8 @@ const WHY = {
   timeout: 'The visit ran out of time before this could be measured.',
 };
 
+const LAYERS = { bar: 'The site\'s own bar', ad: 'Floating ad', consent: 'Consent notice with a refusal', button: 'Floating button', box: 'Floating box' };
+
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const pct = (x) => (typeof x === 'number' ? `${Math.round(x * 100)}%` : 'unknown');
 const num = (x, d = 1) => (typeof x === 'number' ? String(+x.toFixed(d)) : 'unknown');
@@ -49,6 +51,11 @@ function facts(r, c) {
         if (b.text) rows.push(['Its words', b.text]);
       });
       if (!v.blockers.length) rows.push(['Overlays', 'none']);
+      if (v.looks?.length) {
+        const worst = v.looks.reduce((a, l) => (l.floating > a.floating ? l : a));
+        rows.push(['Covered by floating layers', `${pct(worst.floating)} at most (${worst.step})${worst.covered > worst.floating ? `, ${pct(worst.covered)} with the site's own bars` : ''}`]);
+      }
+      for (const l of v.layers ?? []) rows.push([LAYERS[l.kind], `${pct(l.share)} of the screen, first seen at ${l.first_seen}${l.close ? ', can be closed' : ''}${l.text ? `: ${l.text.slice(0, 80)}` : ''}`]);
       if (v.body_tap) rows.push(['Tap on plain text opened something', yn(v.body_tap.new_tab || v.body_tap.navigated || v.body_tap.overlay)]);
       rows.push(['Asked for notifications', yn(v.native_asks?.notification)], ['Offered an app install', yn(v.native_asks?.install)]);
       out.push([t, rows]);

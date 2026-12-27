@@ -1,6 +1,7 @@
 // What covers the article, and the controls that might clear it.
 
 import { readFileSync } from 'node:fs';
+import { classifyButtonTextRegex, hasHeuristicPatterns } from '@duckduckgo/autoconsent/heuristics';
 
 const SCAN = readFileSync(new URL('../inpage/overlays.js', import.meta.url), 'utf8');
 const COLS = 8;
@@ -8,13 +9,18 @@ const ROWS = 16;
 
 const scan = (frame, arg) => frame.evaluate(`(${SCAN})(${JSON.stringify(arg)})`);
 
+async function gridOver(frame, cols, rows) {
+  const { w, h } = await frame.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+  const points = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) points.push([((c + 0.5) * w) / cols, ((r + 0.5) * h) / rows]);
+  }
+  return points;
+}
+
 export async function findBlocker(page, article) {
   const top = page.mainFrame();
-  const { w, h } = await top.evaluate(() => ({ w: innerWidth, h: innerHeight }));
-  const points = [];
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) points.push([((c + 0.5) * w) / COLS, ((r + 0.5) * h) / ROWS]);
-  }
+  const points = await gridOver(top, COLS, ROWS);
 
   const main = await scan(top, { points, article: article?.selector ?? null, whole: false });
   if (!main) return null;
@@ -94,6 +100,91 @@ export async function findBlocker(page, article) {
     // The platform's own accept control: the way on when no refusal is offered.
     rule_proceed: consent?.accept ?? null,
   };
+}
+
+// Everything that floats over the page right now, however small: which layers, and how much of the
+// screen they cover together. Ads are told by the last look watchAds(...).boxes() took. `blocked`: findBlocker's box is up, or one was left standing.
+export async function findLayers(page, article, blocked) {
+  const top = page.mainFrame();
+  // Finer than the grid for one big box, most of all down the screen: a wide bar must count for its height.
+  const points = await gridOver(top, COLS * 2, ROWS * 4);
+  const seen = await scan(top, { points, article: article?.selector ?? null, whole: false, layers: true, blocked });
+  if (!seen) return { covered: 0, floating: 0, over: 0, layers: [] };
+  const { hits, layers } = seen;
+
+  // What a frame in a layer says, and whether it can be closed from there.
+  for (const frame of layers.some((l) => l.kind === 'box' && l.framed) ? page.frames() : []) {
+    if (frame.parentFrame() !== top) continue;
+    await (async () => {
+      const el = await frame.frameElement();
+      const id = await el.evaluate((n) => {
+        const { ids } = window[Symbol.for('reading-check.layers')];
+        for (; n; n = n.parentElement ?? n.getRootNode().host) if (ids.has(n)) return ids.get(n);
+        return null;
+      });
+      const layer = layers.find((l) => l.id === id && l.kind === 'box');
+      const box = layer && (await el.boundingBox());
+      if (!box) return;
+      const part = await scan(frame, { points: [[box.width / 2, box.height / 2]], article: null, whole: true });
+      layer.text = `${layer.text} ${part.text}`.trim().slice(0, 500);
+      layer.labels.push(...part.buttons.map((b) => b.label));
+      layer.close ||= part.buttons.some((b) => b.close);
+    })().catch(() => {});
+  }
+  // A notice that offers a refusal is a consent notice the rubric leaves alone.
+  // shortcut: told by the words of the notice and of its buttons in the languages autoconsent knows; in another language it is a box like any other.
+  for (const l of layers) {
+    if (l.kind === 'box' && hasHeuristicPatterns(l.text, 'popup') && l.labels.some((t) => classifyButtonTextRegex(t) === 'reject')) l.kind = 'consent';
+  }
+  // The share of the screen under any of them, each point counted once.
+  const under = (...kinds) => hits.filter((i) => i >= 0 && !kinds.includes(layers[i].kind)).length / points.length;
+  return {
+    covered: under(),
+    floating: under('overlay', 'bar', 'consent'),
+    over: under('bar', 'ad'),
+    layers: layers.map(({ labels, framed, ...l }) => l),
+  };
+}
+
+// The page's own ids of a recorded layer. Kept out of the result: they mean nothing after the visit.
+const idsOf = new WeakMap();
+// Per visit, the ads that covered the article alone: page id -> the share they had.
+const bigAds = new WeakMap();
+
+// Adds one look to a visit's record. A layer is one when it is the same element, or when it says the
+// same or stands in the same place as one that is gone: a page that draws its box again, or shows
+// notices one after another in one place, has one layer there.
+export function recordLook(record, step, { covered, floating, layers }, at_ms = null) {
+  record.looks.push({ step, at_ms, covered, floating });
+  const big = bigAds.get(record) ?? new Map();
+  bigAds.set(record, big);
+  const up = new Set(layers.map((l) => l.id));
+  const near = (a, b) => ['top', 'bottom', 'left', 'right'].every((k) => Math.abs(a[k] - b[k]) <= 8);
+  for (const { id, kind, share, box, close, text, ad } of layers) {
+    if (kind === 'overlay') {
+      if (ad) big.set(id, share);
+      continue;
+    }
+    let old = record.layers.find((l) => idsOf.get(l).has(id))
+      ?? record.layers.find((l) => ![...idsOf.get(l)].some((i) => up.has(i)) && ((text && l.text.slice(0, 80) === text.slice(0, 80)) || near(l.box, box)));
+    if (!old) {
+      old = { first_seen: step, kind, share, box, close, text: text.slice(0, 200) };
+      idsOf.set(old, new Set());
+      record.layers.push(old);
+    }
+    const same = idsOf.get(old).has(id);
+    idsOf.get(old).add(id);
+    old.close ||= close;
+    // An ad that covered the article alone and is still there, smaller, after its close mark was tapped.
+    // One folded away to a tab the size of a button is closed.
+    if (kind !== 'button' && share >= 0.02 && big.get(id) > share * 1.2) old.shrunk_from = big.get(id);
+    if (share > old.share) Object.assign(old, { share, box });
+    // An ad that loads late, and a bar that turns out to be something to close, are what they became.
+    // A bar half off the screen, on a page that has moved sideways, is still the bar.
+    const rank = ['button', 'bar', 'box', 'consent', 'ad'];
+    if (same && !old.close && [kind, old.kind].sort().join() === 'bar,box') old.kind = 'bar';
+    else if (rank.indexOf(kind) > rank.indexOf(old.kind)) Object.assign(old, { kind, text: text.slice(0, 200) });
+  }
 }
 
 export async function tapButton(page, blocker, index) {

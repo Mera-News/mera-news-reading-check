@@ -1,6 +1,8 @@
 // One function expression, evaluated in a frame by src/detect/overlays.mjs.
 // points: [x, y] pairs in this frame's viewport. whole: the frame itself is the overlay.
-(({ points, article, whole }) => {
+// layers: the answer is every layer that floats over the page (findLayers), and blocked says that a box
+// that covers the article by itself is up.
+(({ points, article, whole, layers: floating, blocked }) => {
   const body = document.body;
   if (!body) return null;
   const html = document.documentElement;
@@ -59,7 +61,8 @@
       if (pos !== 'fixed' && (style.clipPath !== 'none' || style.clip !== 'auto')) root = null;
       // A box marked as a dialog but laid out in the page flow sits on top of nothing.
       // A box outside the body is in no flow of the page.
-      const lifted = pos === 'fixed' || pos === 'sticky' || (pos === 'absolute' && (locked || n.matches(MODAL) || n.parentElement === html)) || n.matches(':modal');
+      // An absolute box moves with a page that scrolls: it is no layer that floats.
+      const lifted = pos === 'fixed' || pos === 'sticky' || (pos === 'absolute' && (locked || (!floating && (n.matches(MODAL) || n.parentElement === html)))) || n.matches(':modal');
       // Inside the article only a fixed box counts: a sticky figure is still the article.
       if (lifted && !(art && art.contains(n) && pos !== 'fixed')) {
         // A lifted box shown wholly outside the lifted box that holds it in the markup is a box of its own.
@@ -68,12 +71,12 @@
       }
     }
     if (!root) return null;
-    if (root.closest(BAR) && root.getBoundingClientRect().height <= vh * 0.25) return null;
+    if (!floating && root.closest(BAR) && root.getBoundingClientRect().height <= vh * 0.25) return null;
     return root;
   };
   // What a reader sees at a point, looking inside open shadow trees.
-  const topAt = (x, y, shown = seen) => {
-    let el = document.elementsFromPoint(x, y).find(shown);
+  const topAt = (x, y, shown = seen) => inside(document.elementsFromPoint(x, y).find(shown), x, y, shown);
+  const inside = (el, x, y, shown) => {
     for (let tree = el?.shadowRoot; tree; tree = el.shadowRoot) {
       const inner = tree.elementsFromPoint(x, y).find((n) => tree.contains(n) && shown(n));
       if (!inner) break;
@@ -90,13 +93,14 @@
     const page = stack.findIndex((n) => art.contains(n));
     return at >= 0 && (page < 0 || at < page);
   };
+  // A sticky box in its own place in the page flow covers nothing: it counts only where
+  // something else lies under it.
+  const inPlace = (root, x, y) => getComputedStyle(root).position === 'sticky'
+    && !document.elementsFromPoint(x, y).some((n) => shown(n) && !root.contains(n) && !n.contains(root));
   const coveredAt = (x, y) => {
     const el = topAt(x, y);
     let root = el ? rootOf(el) : null;
-    // A sticky box in its own place in the page flow covers nothing: it counts only where
-    // something else lies under it.
-    if (root && getComputedStyle(root).position === 'sticky'
-      && !document.elementsFromPoint(x, y).some((n) => shown(n) && !root.contains(n) && !n.contains(root))) root = null;
+    if (root && inPlace(root, x, y)) root = null;
     // What the reader sees here is outside the box it belongs to: a fixed sheet the box draws over the page.
     if (!root && el && el !== body && el !== html && !(art && el.contains(art))) {
       const r = el.getBoundingClientRect();
@@ -126,8 +130,8 @@
     return { el, root, sheet: root ? sheet : null, on: whole || !!root };
   };
 
-  const hits = points.map(([x, y]) => coveredAt(x, y));
-  const centre = coveredAt(vw / 2, vh / 2).on;
+  const hits = floating ? [] : points.map(([x, y]) => coveredAt(x, y));
+  const centre = !floating && coveredAt(vw / 2, vh / 2).on;
 
   const CONTROL = 'button,a,[role=button],input[type=button],input[type=submit]';
   const CLOSE = /^[×✕✖✗✘⨯╳xX]$/;
@@ -232,6 +236,100 @@
       }
     }
   };
+
+  if (floating) {
+    // What the reader sees of a layer at a point: a wrapper that draws nothing there hides nothing.
+    const draws = (el, root) => {
+      if (/^(IMG|IFRAME|VIDEO|CANVAS|INPUT|OBJECT|EMBED)$/i.test(el.tagName) || el.closest('svg') || window.__readingCheck?.hosts?.has(el)
+        || [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) || ['::before', '::after'].some((p) => getComputedStyle(el, p).content !== 'none')) return true;
+      for (let n = el; n; n = n.parentElement ?? n.getRootNode().host) {
+        const s = getComputedStyle(n);
+        const alpha = s.backgroundColor === 'transparent' ? 0 : Number(s.backgroundColor.match(/^rgba\(.*,\s*([\d.]+)\)$/)?.[1] ?? 1);
+        if (alpha >= 0.05 || s.backgroundImage !== 'none' || s.backdropFilter !== 'none') return true;
+        if (n === root) return false;
+      }
+      return false;
+    };
+    const layerAt = (x, y) => {
+      for (const hit of document.elementsFromPoint(x, y)) {
+        if (!seen(hit)) continue;
+        const el = inside(hit, x, y, seen);
+        const root = rootOf(el);
+        if (!root || inPlace(root, x, y)) return null;
+        if (draws(el, root)) return root;
+      }
+      return null;
+    };
+    let at = points.map(([x, y]) => layerAt(x, y));
+    const found = [...new Set(at.filter(Boolean))];
+    at = at.map((r) => r && (found.find((o) => o !== r && holds(o, r)) ?? r));
+    const known = (window[Symbol.for('reading-check.layers')] ??= { ids: new WeakMap(), kinds: new WeakMap(), next: 1 });
+    // The page's ads as inpage/ads.js last found them.
+    const ads = window[Symbol.for('reading-check.ads')] ?? [];
+    const within = ([x, y], r) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+    const [stepX, stepY] = [points[1][0] - points[0][0], points.find((p) => p[1] > points[0][1])[1] - points[0][1]];
+    const layers = [...new Set(at.filter(Boolean))].map((el) => {
+      const mine = points.filter((_, i) => at[i] === el);
+      // Where it shows. Its own edge is taken where that lies within a point of it: a wrapper can be
+      // as big as the screen and show one bar.
+      const own = el.getBoundingClientRect();
+      const side = (edge, shows, step) => (Math.abs(edge - shows) <= step ? edge : shows);
+      const [xs, ys] = [0, 1].map((k) => mine.map((p) => p[k]));
+      const r = {
+        left: side(own.left, Math.min(...xs) - stepX / 2, stepX), right: side(own.right, Math.max(...xs) + stepX / 2, stepX),
+        top: side(own.top, Math.min(...ys) - stepY / 2, stepY), bottom: side(own.bottom, Math.max(...ys) + stepY / 2, stepY),
+      };
+      // An ad in it, not one that the page scrolls by under it.
+      const inner = ads.filter((a) => el.contains(a)).map((a) => a.getBoundingClientRect());
+      buttons.length = 0;
+      texts.length = 0;
+      visit(el, own, el);
+      if (!known.ids.has(el)) known.ids.set(el, `${window.__readingCheck?.doc ?? ''}:${known.next++}`);
+      return {
+        el, id: known.ids.get(el), kind: null, share: mine.length / points.length,
+        box: { top: Math.max(0, Math.round(r.top)), bottom: Math.min(vh, Math.round(r.bottom)), left: Math.max(0, Math.round(r.left)), right: Math.min(vw, Math.round(r.right)) },
+        ad: ads.some((a) => a.contains(el)) || mine.filter((p) => inner.some((a) => within(p, a))).length * 2 > mine.length,
+        close: buttons.some((b) => b.close), controls: buttons.length, labels: buttons.map((b) => b.label),
+        text: [clean(el.innerText), ...texts].filter(Boolean).join(' ').slice(0, 500), framed: !!el.querySelector('iframe') || el.matches('iframe'),
+      };
+    });
+    // The box that covers the article by itself, and what stands on it, are charged as an overlay.
+    const middle = blocked && locked ? layerAt(vw / 2, vh / 2) : null;
+    const big = layers.filter((l) => l.share > (blocked ? 0.25 : 0.3) || (middle && holds(l.el, middle)));
+    for (const l of layers) {
+      const over = big.length ? points.filter(([x, y], i) => at[i] === l.el && document.elementsFromPoint(x, y).some((n) => big.some((b) => b.el.contains(n)))) : [];
+      if (big.includes(l) || over.length > l.share * points.length * 0.5) l.kind = 'overlay';
+    }
+    // The site's own header is the bar at the top edge, in one part or more, and its navigation one bar
+    // at the bottom edge, with nothing to close: no taller than a quarter and a tenth of the screen.
+    // A page that is too wide shows more than its own width: a bar across is as wide as the page's.
+    const across = Math.min(vw, html.clientWidth) * 0.9;
+    let edge = 0;
+    let head = 0;
+    for (const l of layers.filter((l) => !l.kind).sort((a, b) => a.box.top - b.box.top)) {
+      const { box } = l;
+      const high = box.bottom - box.top;
+      const wide = box.right - box.left >= across;
+      if (l.ad) l.kind = 'ad';
+      if (wide && box.top <= edge + 2) {
+        edge = Math.max(edge, box.bottom);
+        // A header can hold a close mark, of its menu or search. It is told from a notice by its link to the front page.
+        const home = [...l.el.querySelectorAll('a[href]')].some((a) => a.origin === location.origin && a.pathname === '/');
+        if (!l.ad && (!l.close || home) && head + high <= vh * 0.25) {
+          l.kind = 'bar';
+          head += high;
+        }
+      } else if (!l.ad && !l.close && l.el.matches(BAR) && high <= vh * 0.25 && box.bottom < vh - 2) l.kind = 'bar';
+    }
+    const foot = layers.find((l) => !l.kind && !l.close && l.box.bottom >= vh - 2 && l.box.right - l.box.left >= across
+      && l.box.bottom - l.box.top <= vh * 0.1 && (l.controls >= 3 || l.el.matches(BAR)));
+    if (foot) foot.kind = 'bar';
+    // Something as small as a button, with nothing to close, is a button.
+    for (const l of layers) l.kind ??= l.share < 0.02 && !l.close ? 'button' : 'box';
+    for (const l of layers) known.kinds.set(l.el, l.kind);
+    return { hits: at.map((r) => layers.findIndex((l) => l.el === r)), layers: layers.map(({ el, controls, ...l }) => l) };
+  }
+
   // Nested roots are reached through their outermost one.
   const outer = [...roots].filter((r) => ![...roots].some((o) => o !== r && holds(o, r)));
   // Boxes are counted one by one: three thin bars are not one overlay. Where one box is an

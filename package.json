@@ -1,6 +1,6 @@
 {
   "name": "mera-news-reading-check",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Rates how easy a news article page is to read on a phone: pop-ups, ads, paywalls, structure and translation.",
   "license": "AGPL-3.0-only",
   "type": "module",

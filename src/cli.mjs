@@ -199,19 +199,25 @@ async function runSite(site, ctx) {
   return { result, ...(await writeResult(result, out, d)) };
 }
 
-// Scores stored results again under the current rubric, with no visit. A result already on it is left alone.
+// Scores stored results again under the current rubric, with no visit. A result already on it is left alone,
+// and so is one from before the floating layers were recorded: only a new visit can tell what they cost.
 async function rescoreAll(out, d, log, version) {
   let n = 0;
+  let old = 0;
   for (const name of (await readdir(out)).filter((f) => f.endsWith('.json')).sort()) {
     const result = await readJson(join(out, name));
     if (!result?.id || !result.scores || result.scores.rubric_version === version) continue;
+    if (result.visits.some((v) => ['read', 'wall', 'could_not_clear'].includes(v.outcome) && !v.looks)) {
+      old++;
+      continue;
+    }
     const { scores, lead } = d.score(result);
     // The result changed now: a store that keeps the newest result by its time must take it.
     Object.assign(result, { checked_at: new Date().toISOString(), scores, lead, findings: scores ? d.findings(result, scores) : [] });
     await writeResult(result, out, d);
     n++;
   }
-  log(`${n} sites scored again under rubric version ${version}.`);
+  log(`${n} sites scored again under rubric version ${version}.${old ? ` ${old} need a new visit: their results do not say what floats over the article.` : ''}`);
   return 0;
 }
 
