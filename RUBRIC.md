@@ -56,7 +56,7 @@ visit is judged like any other that was read. This is the worst box a reader can
 costs more than a box that appeared the same way and closes: 45 points on top of the row for when
 it appeared, where a box that closes adds 30 at most. A box whose control closes it with no ad
 shown is a box like any other. The taps the ad takes are not charged again as "more than one tap", and the
-visit does not count toward the overall cap. The time the reader was made to wait is recorded. An
+visit is not one of the two that cap the overall score at 40. The time the reader was made to wait is recorded. An
 ad that is still up when the wait is over leaves a box that could not be cleared. A box of this
 kind that also has a close control of its own is closed by that, and is a box like any other.
 
@@ -65,8 +65,8 @@ are enough of them, and each has to be closed by itself. Also subtract, once per
 
 | What happened | Points |
 |---|---|
-| Everything that floats over the page covers more than 30% of the screen together, at any one look | 30 |
-| More than one floating box in the visit | 15 for each after the first, 45 at most |
+| Boxes, ads and the site's own bars cover more than 30% of the screen together, at any one look | 30 |
+| More than one floating box or ad in the visit | 15 for each after the first, 45 at most |
 
 - **When it is looked at.** After 2 seconds and 6 seconds, at the start of the article, after every step
   of the scroll, and after the wait back at the top, about 20 seconds after the page opened.
@@ -74,14 +74,19 @@ are enough of them, and each has to be closed by itself. Also subtract, once per
   look it was first seen at, its kind and whether it has a close control.
 - **The share** is the part of the screen under any of them. Where two lie over each other the screen is
   counted once. What an overlay above was charged for is left out.
-- **What is never counted:** the site's own header at the top edge, up to a quarter of the screen; one
-  navigation bar at the bottom edge, up to a tenth of it; and a consent notice that can be refused. A bar with
-  something to close is a box, unless it is the header with the link to the front page.
-- **What counts for the share and not as a box:** a sticky ad, whose size is judged under Ads, and
-  anything as small as a button (under 2% of the screen, with nothing to close).
-- **One box is free.** A small banner that is easy to close is what Google's guidance asks for in place
-  of a pop-up. Every further one is one more tap, and costs what a second tap costs above. A page
-  that draws its box again, or shows several one after another in one place, has one box there.
+- **The site's own bars** are its header at the top edge, up to a quarter of the screen, and one
+  navigation bar at the bottom edge, up to a tenth of it. They are never a box, and by themselves they cost
+  nothing, whatever they cover together. Once a box or an ad floats with them they count for the share:
+  the reader has only what all of them leave. A bar with something to close is a box, unless it is the
+  header with the link to the front page.
+- **What is never counted:** a consent notice that can be refused.
+- **What counts for the share and not as a box:** anything as small as a button (under 2% of the screen,
+  with nothing to close), an ad folded away to a tab under 2%, and an ad that covered the article alone
+  and was charged for that above.
+- **One is free, a box or an ad.** A small banner that is easy to close is what Google's guidance asks for
+  in place of a pop-up. Every further one is one more thing between the reader and the text, and costs
+  what a second tap costs above. A page that draws its box again, or shows several in one place, one after
+  another or one over another, has one box there.
 
 Anchor: the Better Ads Standards name 30% of the screen as the line for a large sticky ad on a phone. The
 line here is the same, for everything that sticks together.
@@ -219,15 +224,12 @@ There is an overall score only when Pop-ups and overlays was rated on at least o
 paywall or the structure alone say nothing about what stood between the reader and the article, so
 a site with only those has no overall score. Its rated criteria are still reported.
 
-**Caps.** Two things hold the overall score down, and the lower of the two counts:
+**Cap.** The overall score is 40 at most when either of these is true:
 
-- It is capped at 40 when, on 2 or more of the site's visits, either a blocking overlay took more
-  than one tap to clear or could not be cleared (a box passed by watching its ad is not one), or
-  the reader met a wall with nothing readable.
-- When the Pop-ups and overlays score is under 50, the overall score is no higher than it. A free
-  article with a tidy layout and few ads does not make up for boxes that keep coming between the
-  reader and the text. The report says so next to the overall score, and `scores.held_by_popups`
-  is true.
+- The Pop-ups and overlays score is under 50. A free article with a tidy layout and few ads does not make
+  up for boxes that keep coming between the reader and the text. The report says so next to the score.
+- On 2 or more of the site's visits, a blocking overlay took more than one tap to clear or could not
+  be cleared (a box passed by watching its ad is not one), or the reader met a wall with nothing readable.
 
 ## What is never scored
 

@@ -9,8 +9,8 @@ export const DEDUCTIONS = {
   overlay_many_taps: D('popups', 15, 'Overlay took more than one tap to clear'),
   overlay_returned: D('popups', 15, 'Overlay came back after being cleared'),
   overlay_ad_gate: D('popups', 45, 'Overlay let the reader on only after an ad'),
-  layers_cover: D('popups', 30, 'Floating layers together cover more than 30% of the screen'),
-  layers_many: D('popups', 45, 'More than one floating box to close'),
+  layers_cover: D('popups', 30, 'What floats and the site\'s own bars together cover more than 30% of the screen'),
+  layers_many: D('popups', 45, 'More than one floating box or ad'),
   body_tap_opened: D('popups', 40, 'Tapping article text opened something'),
   notification_ask: D('popups', 15, 'Asked for notification permission'),
   install_prompt: D('popups', 10, 'App install prompt'),
@@ -46,6 +46,10 @@ const CRITERIA = Object.keys(WEIGHTS);
 // A box the reader got past by watching the ad it asked for.
 const adGate = (b) => b.cleared && b.ad_wait_ms != null;
 
+// A layer that counts as a box: an ad too, unless it is folded to a tab, or covered the article alone
+// and was charged for that.
+export const isBox = (l) => l.kind === 'box' || (l.kind === 'ad' && l.share >= 0.02 && !l.shrunk_from);
+
 // Each rater returns [[key, points], ...], the rows that applied.
 function popups(v) {
   const out = [];
@@ -61,7 +65,7 @@ function popups(v) {
   if (v.layers?.some((l) => l.shrunk_from) && !out.some(([k]) => k === 'overlay_many_taps')) out.push(['overlay_many_taps', 15]);
   // Visits from before the looks were kept have none of these.
   if (v.looks?.some((l) => l.floating > 0.3)) out.push(['layers_cover', 30]);
-  const boxes = v.layers?.filter((l) => l.kind === 'box').length ?? 0;
+  const boxes = v.layers?.filter(isBox).length ?? 0;
   if (boxes > 1) out.push(['layers_many', Math.min(45, 15 * (boxes - 1))]);
   const t = v.body_tap;
   if (t && (t.new_tab || t.navigated || t.overlay)) out.push(['body_tap_opened', 40]);
@@ -185,19 +189,15 @@ export function score(result) {
   const live = CRITERIA.filter((c) => criteria[c].score !== null);
   let overall = null;
   let capped = false;
-  let held = false;
   // Pop-ups is rated only where an article page opened as a reader meets it: without it there is nothing to sum up.
   if (criteria.popups.score !== null) {
     const w = live.reduce((a, c) => a + WEIGHTS[c], 0);
     overall = live.reduce((a, c) => a + criteria[c].score * WEIGHTS[c], 0) / w;
-    capped = result.visits.filter(blocking).length >= 2;
+    capped = result.visits.filter(blocking).length >= 2 || Math.round(criteria.popups.score) < 50;
     if (capped) overall = Math.min(overall, 40);
-    const p = Math.round(criteria.popups.score);
-    held = p < 50 && overall > p;
-    if (held) overall = p;
   }
   for (const c of live) criteria[c].score = Math.round(criteria[c].score);
-  const scores = { rubric_version: RUBRIC_VERSION, overall: overall === null ? null : Math.round(overall), capped, held_by_popups: held, criteria };
+  const scores = { rubric_version: RUBRIC_VERSION, overall: overall === null ? null : Math.round(overall), capped, criteria };
 
   const read = result.visits.filter((v) => v.outcome === 'read');
   const fs = result.visits.filter((v) => v.first_screen);

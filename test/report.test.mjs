@@ -53,10 +53,11 @@ test('the whole-page shot is for a person checking the result and stays out of t
   assert.equal(html.split('data:image/jpeg').length - 1, 2);
 });
 
-test('the page says when the overall is held at the Pop-ups score', () => {
-  const scores = { ...result().scores, overall: 40, held_by_popups: true };
-  assert.ok(renderReport(result({ scores })).includes('Overall, held at the Pop-ups score'));
-  assert.ok(!renderReport(result()).includes('held at'));
+test('the page says when the overall is capped, and when Pop-ups is why', () => {
+  const page = (popups, capped = true) => renderReport(result({ scores: { ...result().scores, overall: 40, capped, criteria: { ...result().scores.criteria, popups: crit(popups) } } }));
+  assert.ok(page(48).includes('Overall, capped at 40 because Pop-ups is under 50'));
+  assert.ok(page(65).includes('Overall, capped at 40<'));
+  assert.ok(!page(65, false).includes('capped'));
 });
 
 test('the page shows the scores, the not rated reason and the diagnostics line', () => {

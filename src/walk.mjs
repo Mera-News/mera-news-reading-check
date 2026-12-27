@@ -947,7 +947,14 @@ async function visit(s, v, index, moved = null) {
   await wholePage();
 
   // 5. One tap on plain text. Nothing should open.
-  const point = await bodyTapPoint(page, article);
+  // The reader scrolls up to it. A header can come back at that, with whatever it holds: what is over
+  // the text before the tap was not raised by the tap.
+  let point = await bodyTapPoint(page, article);
+  if (point) {
+    await settle(1000);
+    await clear('scroll');
+    point = await bodyTapPoint(page, article);
+  }
   if (point) {
     await openedElsewhere(page);
     await page.touchscreen.tap(point.x, point.y);

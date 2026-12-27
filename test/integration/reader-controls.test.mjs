@@ -34,6 +34,14 @@ const routes = {
       <p>Hinweise zum Datenschutz</p>${words}<button id="onetrust-pc-btn-handler">Zwecke anzeigen</button><button id="onetrust-accept-btn-handler" onclick="this.closest('#onetrust-consent-sdk').remove()">Akzeptieren</button></div></div>` }),
   },
 
+  // Another, in the two sets of buttons it comes in. It has a refusal, in a language the words of a notice are not known in.
+  ...Object.fromEntries([['decline', 'CybotCookiebotDialogBodyButtonDecline'], ['decline-all', 'CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll']].map(([host, id]) => [`https://${host}.test/story`, {
+    headers: { 'tdm-reservation': '1' },
+    body: articlePage({ after: `<script>window.Cookiebot = { hasResponse: false, dialog: { visible: true } }</script>
+      <div id="CybotCookiebotDialog" style="position:fixed;top:190px;left:0;right:0;height:460px;background:#fff;z-index:9"><button id="${id}" onclick="this.parentElement.remove()">Reddet</button>
+      <p>Sitelerimizde reklam ve pazarlama amaçları ile çerezler kullanılmaktadır.</p><button id="CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll">Tümünü Kabul Et</button><button>Kişiselleştir</button></div>` }),
+  }])),
+
   // A choice screen the model cannot place: free with ads, or pay.
   'https://choice.test/story': articlePage({
     after: overlay(`<p>Free with ads. Everything stays free as before.</p><button onclick="${gone}">Agree</button><p>No tracking, 5 a month.</p><button>Buy</button>`),
@@ -87,6 +95,15 @@ describe('controls that are there but not in plain reach', { concurrency: 2 }, (
     assert.equal(visit.outcome, 'read');
     assert.deepEqual(visit.taps.filter((t) => t.purpose === 'dismiss').map((t) => [t.label, t.chosen_by]), [['Akzeptieren', 'rule']]);
     assert.deepEqual([visit.blockers[0].kind, visit.blockers[0].has_reject, visit.blockers[0].cleared], ['consent', false, true]);
+  });
+
+  it('refuses by rule on a platform the consent engine knows only in code', async () => {
+    for (const host of ['decline.test', 'decline-all.test']) {
+      const { visit, criteria } = await check(host);
+      assert.deepEqual(visit.taps.filter((t) => t.purpose === 'dismiss').map((t) => [t.label, t.chosen_by]), [['Reddet', 'rule']]);
+      assert.equal(visit.blockers[0].compliant_consent, true);
+      assert.deepEqual(criteria.popups, { score: 100, deductions: [] });
+    }
   });
 
   it('tries the way on of a box whose kind the model is unsure of before giving up', async () => {

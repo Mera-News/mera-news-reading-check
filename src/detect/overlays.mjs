@@ -138,9 +138,11 @@ export async function findLayers(page, article, blocked) {
   }
   // The share of the screen under any of them, each point counted once.
   const under = (...kinds) => hits.filter((i) => i >= 0 && !kinds.includes(layers[i].kind)).length / points.length;
+  // The site's own bars cost nothing by themselves, but what else floats leaves the reader what they leave.
+  const more = layers.some((l) => l.kind === 'box' || (l.kind === 'ad' && l.share >= 0.02));
   return {
     covered: under(),
-    floating: under('overlay', 'bar', 'consent'),
+    floating: under('overlay', 'consent', ...(more ? [] : ['bar'])),
     over: under('bar', 'ad'),
     layers: layers.map(({ labels, framed, ...l }) => l),
   };
@@ -152,21 +154,27 @@ const idsOf = new WeakMap();
 const bigAds = new WeakMap();
 
 // Adds one look to a visit's record. A layer is one when it is the same element, or when it says the
-// same or stands in the same place as one that is gone: a page that draws its box again, or shows
-// notices one after another in one place, has one layer there.
+// same as one that is gone, or stands in the same place as another: a page that draws its box again,
+// or shows notices one after another in one place, has one layer there.
 export function recordLook(record, step, { covered, floating, layers }, at_ms = null) {
   record.looks.push({ step, at_ms, covered, floating });
   const big = bigAds.get(record) ?? new Map();
   bigAds.set(record, big);
   const up = new Set(layers.map((l) => l.id));
-  const near = (a, b) => ['top', 'bottom', 'left', 'right'].every((k) => Math.abs(a[k] - b[k]) <= 8);
+  const rank = ['button', 'bar', 'box', 'consent', 'ad'];
+  // In one place: what the two share is three quarters of what they take together.
+  const near = (a, b) => {
+    const area = (r) => Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
+    const both = area({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) });
+    return both > 0.75 * (area(a) + area(b) - both);
+  };
   for (const { id, kind, share, box, close, text, ad } of layers) {
     if (kind === 'overlay') {
       if (ad) big.set(id, share);
       continue;
     }
     let old = record.layers.find((l) => idsOf.get(l).has(id))
-      ?? record.layers.find((l) => ![...idsOf.get(l)].some((i) => up.has(i)) && ((text && l.text.slice(0, 80) === text.slice(0, 80)) || near(l.box, box)));
+      ?? record.layers.find((l) => near(l.box, box) || (text && l.text.slice(0, 80) === text.slice(0, 80) && ![...idsOf.get(l)].some((i) => up.has(i))));
     if (!old) {
       old = { first_seen: step, kind, share, box, close, text: text.slice(0, 200) };
       idsOf.set(old, new Set());
@@ -181,9 +189,15 @@ export function recordLook(record, step, { covered, floating, layers }, at_ms = 
     if (share > old.share) Object.assign(old, { share, box });
     // An ad that loads late, and a bar that turns out to be something to close, are what they became.
     // A bar half off the screen, on a page that has moved sideways, is still the bar.
-    const rank = ['button', 'bar', 'box', 'consent', 'ad'];
     if (same && !old.close && [kind, old.kind].sort().join() === 'bar,box') old.kind = 'bar';
     else if (rank.indexOf(kind) > rank.indexOf(old.kind)) Object.assign(old, { kind, text: text.slice(0, 200) });
+    // One that slid into the place of another.
+    const twin = record.layers.find((l) => l !== old && near(l.box, old.box));
+    if (!twin) continue;
+    for (const i of idsOf.get(old)) idsOf.get(twin).add(i);
+    twin.close ||= old.close;
+    if (rank.indexOf(old.kind) > rank.indexOf(twin.kind)) Object.assign(twin, { kind: old.kind, text: old.text });
+    record.layers.splice(record.layers.indexOf(old), 1);
   }
 }
 
@@ -230,6 +244,11 @@ const SLOT = 'reading-check.consent';
 // Platforms the engine knows in code, with no written rule: the controls its code taps.
 const BUILT_IN = [
   { name: 'Onetrust', optIn: [{ click: '#onetrust-accept-btn-handler' }], optOut: [{ click: '#onetrust-reject-all-handler' }] },
+  {
+    name: 'Cybotcookiebot',
+    optIn: [{ if: { visible: '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll' }, then: [{ click: '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll' }], else: [{ click: '#CybotCookiebotDialogBodyButtonAccept' }] }],
+    optOut: [{ if: { visible: '#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll' }, then: [{ click: '#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll' }], else: [{ click: '#CybotCookiebotDialogBodyButtonDecline' }] }],
+  },
 ];
 
 async function consentIn(part) {

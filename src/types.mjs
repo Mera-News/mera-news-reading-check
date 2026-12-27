@@ -72,8 +72,9 @@
  * @property {string} step      'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'start' | 'scroll_N' | 'linger'
  * @property {number} at_ms     Time since the page was asked for.
  * @property {number} covered   Everything that floats, the site's own bars and a big box too.
- * @property {number} floating  What the rubric counts: without the site's own bars, a consent notice that
- *                              can be refused, and an overlay charged as a Blocker.
+ * @property {number} floating  What the rubric counts: without a consent notice that can be refused and an
+ *                              overlay charged as a Blocker, and without the site's own bars when no box
+ *                              and no ad floats with them.
  */
 
 /**
@@ -215,8 +216,7 @@
  * @typedef {Object} Scores
  * @property {number} rubric_version
  * @property {number|null} overall
- * @property {boolean} capped           Held at 40.
- * @property {boolean} held_by_popups   Held at the Pop-ups score, which is under 50.
+ * @property {boolean} capped    The overall score is 40 at most.
  * @property {{popups: CriterionScore, ads: CriterionScore, paywall: CriterionScore, structure: CriterionScore, translation: CriterionScore}} criteria
  *
  * @typedef {Object} Lead

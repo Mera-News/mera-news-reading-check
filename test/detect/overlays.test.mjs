@@ -311,7 +311,14 @@ test('a layer keeps one entry over the looks, and becomes what it turns out to b
   // Another element in the same place, once the first is gone.
   assert.deepEqual(kinds([at('a')], [at('b')]), ['box']);
   assert.deepEqual(kinds([at('a', { kind: 'bar' })], [at('b')]), ['box']);
-  assert.deepEqual(kinds([at('a')], [at('a'), at('b')]), ['box', 'box']);
+  assert.deepEqual(kinds([at('a')], [at('a'), at('b', { box: { top: 100, bottom: 150, left: 0, right: 412 } })]), ['box', 'box']);
+  // The strip of the next story laid over the strip of the last: the reader sees one.
+  assert.deepEqual(kinds([at('a')], [at('a', { share: 0.01 }), at('b')]), ['box']);
+  // Without the tab its close mark was on, it is a little lower.
+  assert.deepEqual(kinds([at('a')], [at('b', { share: 0.05, box: { top: 11, bottom: 50, left: 0, right: 412 } })]), ['box']);
+  // It slid into that place from below.
+  const low = { share: 0.02, box: { top: 30, bottom: 50, left: 0, right: 412 } };
+  assert.deepEqual(kinds([at('a')], [at('a'), at('b', low)], [at('a', { share: 0.01 }), at('b', { kind: 'ad' })]), ['ad']);
   const big = at('a', { kind: 'overlay', share: 0.45, ad: true });
   assert.deepEqual(kinds([big], [at('a', { kind: 'ad', share: 0.13 })]), ['ad shrunk']);
   // Folded away to a tab: that is closed.

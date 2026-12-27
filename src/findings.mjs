@@ -1,5 +1,5 @@
 // One plain sentence per rule that cost points. Pure: no I/O.
-import { lost, stuckOnOverlay } from './score.mjs';
+import { isBox, lost, stuckOnOverlay } from './score.mjs';
 
 const G = 'https://mera.news/docs/guide/';
 const GUIDE = {
@@ -61,8 +61,8 @@ const TEXT = {
     : ['Closing a box over the article takes more than one tap.', { cleared: 'yes' }],
   overlay_ad_gate: ({ visits }) => { const seconds = Math.round(Math.max(0, ...visits.flatMap((v) => v.blockers.filter((b) => b.cleared && b.ad_wait_ms != null).map((b) => b.ad_wait_ms))) / 1000); return [`A box lets the reader go on only after watching an ad, a wait of ${plural(seconds, 'second')}.`, { seconds }]; },
   overlay_returned: () => ['A box comes back after the reader closes it.', {}],
-  layers_cover: ({ max }) => { const percent = Math.round(max((v) => Math.max(0, ...(v.looks ?? []).map((l) => l.floating))) * 100); return [`Boxes, bars and ads that float over the article cover ${percent}% of the screen together.`, { percent }]; },
-  layers_many: ({ max }) => { const count = max((v) => v.layers?.filter((l) => l.kind === 'box').length); return [`${count} separate boxes or bars float over the article.`, { count }]; },
+  layers_cover: ({ max }) => { const percent = Math.round(max((v) => Math.max(0, ...(v.looks ?? []).map((l) => l.floating))) * 100); return [`Boxes, ads and the site's own bars cover ${percent}% of the screen together.`, { percent }]; },
+  layers_many: ({ max }) => { const count = max((v) => v.layers?.filter(isBox).length); return [`${count} separate boxes or ads float over the article.`, { count }]; },
   body_tap_opened: () => ['Tapping plain article text opens another page, a new tab or a box.', {}],
   notification_ask: () => ['The page asks to send notifications before the reader has asked for anything.', {}],
   install_prompt: () => ['The page offers an app install over the article.', {}],

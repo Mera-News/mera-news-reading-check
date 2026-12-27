@@ -125,9 +125,9 @@ describe('a box that lets the reader on only after an ad', { concurrency: 2 }, (
     assert.ok(b.ad_wait_ms >= 5000 && b.ad_wait_ms < 30_000, `waited ${b.ad_wait_ms}`);
     assert.deepEqual(visit.taps.filter((t) => t.purpose === 'dismiss').map((t) => t.label), ['Ver anuncio', '✕']);
     // The worst box that can be passed: its row comes on top of the one for when it appeared,
-    // and the taps the ad took are not charged again or counted toward the cap.
+    // and the taps the ad took are not charged again. On every article, that is under 50 and capped.
     assert.deepEqual(scores.criteria.popups, { score: 20, deductions: ['overlay_at_load', 'overlay_ad_gate'] });
-    assert.equal(scores.capped, false);
+    assert.equal(scores.capped, true);
     const found = findings(result, scores).find((f) => f.key === 'overlay_ad_gate');
     assert.equal(found.values.seconds, Math.round(b.ad_wait_ms / 1000));
   });

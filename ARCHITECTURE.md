@@ -455,7 +455,9 @@ For each article, in order. A screenshot is taken at every step named in bracket
    When no box is found for the article (no ruler result, no `articleBody`, `article`, `main`), the
    box is the nearest ancestor of the headline that holds a screen of content and is not the body.
    The visit then carries `article` in `low_confidence`.
-5. Tap plain body text once [body_tap]. Nothing should open.
+5. Scroll up to a paragraph, clear what comes up at that (a header can come back with an ad in it),
+   then tap its plain text once [body_tap]. Nothing should open. Where something still lies over the
+   text there is no tap.
 6. Scroll back up quickly and wait until the page is quiet, 3 s at least and 10 s at most [linger].
    By then a page has been open for about 20 s. A box that comes later is not seen.
 7. Resize once to 320 px wide and check for sideways scroll (`measureStructure` does it).

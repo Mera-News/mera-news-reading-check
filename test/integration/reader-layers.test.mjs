@@ -49,6 +49,23 @@ const routes = {
   }),
   // A bar across the bottom edge that is about to open the next story is no navigation bar.
   'https://read-next.test/story': articlePage({ after: fixed('bottom:0;left:0;right:0;height:130px', '<p>Also read. Opens in 10 s</p><a href="/n">The next story</a> <button>Cancel</button> <button>Read now</button>') }),
+  // A video, a strip of stories and an ad stay over the text to the end. With the site's own bars they
+  // pass 30% of the screen; without them they do not.
+  'https://stays.test/story': articlePage({
+    before: header,
+    after: nav + fixed('bottom:120px;left:10px;width:256px;height:170px', `Watch our video ${X}`) + fixed('bottom:60px;left:0;right:0;height:60px', `<p>More stories</p>${X}`) + stickyAd.replace('bottom:0', 'top:60px'),
+  }),
+  // As much as the site's own bars may take, and a button.
+  'https://tall-bars.test/story': articlePage({
+    before: header.replace('60px', '205px'),
+    after: nav.replace('60px', '80px') + fixed('bottom:90px;right:10px;width:48px;height:48px', '<a href="#top">↑</a>'),
+  }),
+  // The header leaves when the reader scrolls down and is back a moment after they scroll up, with the ad it holds.
+  'https://header-back.test/story': articlePage({
+    body: paragraphs(16),
+    before: `<header id="h" style="position:absolute;top:0;left:0;right:0;height:480px;background:#b11;z-index:9"><div class="ad-slot" style="height:400px;background:#dde">Buy a house</div>${links}</header>
+      <div style="height:480px"></div><script>let last = 0; addEventListener('scroll', () => { const up = scrollY < last && scrollY > 480; last = scrollY; setTimeout(() => { window.h.style.position = up ? 'fixed' : 'absolute'; }, 200); })</script>`,
+  }),
   // The grip of a top ad makes it smaller, twice, and never takes it away.
   'https://shrinks.test/story': articlePage({
     after: `<ins class="ad-slot" data-anchor-status="displayed" style="display:block;position:fixed;top:0;left:0;width:100%;height:380px;background:#dde;z-index:9"><p>Video available</p>
@@ -87,9 +104,9 @@ describe('layers that float over the article together', { concurrency: 3 }, () =
     assert.deepEqual(kinds, ['bar', 'box', 'box', 'box', 'box']);
     const last = visit.looks.at(-1);
     assert.equal(last.step, 'linger');
-    // data 16.4%, subscription 5.7%, toast 5.6%, video 7.2%; the header adds 7.2% to what is covered.
-    assert.ok(Math.abs(last.floating - 0.35) < 0.03, String(last.floating));
-    assert.ok(Math.abs(last.covered - last.floating - 0.072) < 0.02, String(last.covered));
+    // data 16.4%, subscription 5.7%, toast 5.6%, video 7.2% and the header 7.2%.
+    assert.ok(Math.abs(last.floating - 0.42) < 0.03, String(last.floating));
+    assert.equal(last.covered, last.floating);
     assert.ok(lead.first_screen.overlay > 0.2, String(lead.first_screen.overlay));
     assert.ok(visit.layers.every((l) => l.kind === 'bar' || l.close));
     assert.ok(visit.shots.some((s) => s.step === 'layers'));
@@ -105,7 +122,28 @@ describe('layers that float over the article together', { concurrency: 3 }, () =
     const { visit, popups, kinds } = await check('header-ad.test');
     assert.deepEqual(popups, { score: 100, deductions: [] });
     assert.deepEqual(kinds, ['ad', 'bar']);
-    assert.ok(visit.looks[0].floating > 0.03 && visit.looks[0].floating < 0.07);
+    // The ad 4.6% and the header 7.2%.
+    assert.ok(Math.abs(visit.looks[0].floating - 0.118) < 0.02, String(visit.looks[0].floating));
+  });
+
+  it('counts an ad that stays as a box, and the site\'s own bars in what is covered', async () => {
+    const { popups, kinds } = await check('stays.test');
+    assert.deepEqual(kinds, ['ad', 'bar', 'bar', 'box', 'box']);
+    assert.deepEqual(popups, { score: 40, deductions: ['layers_cover', 'layers_many'] });
+  });
+
+  it('leaves a tall header and a navigation bar at 100 when only a button floats with them', async () => {
+    const { visit, popups, kinds } = await check('tall-bars.test');
+    assert.deepEqual(kinds, ['bar', 'bar', 'button']);
+    assert.ok(visit.looks[0].covered > 0.3, String(visit.looks[0].covered));
+    assert.deepEqual(popups, { score: 100, deductions: [] });
+  });
+
+  it('charges a header that comes back over the text to the scroll and not to the tap', async () => {
+    const { visit, popups } = await check('header-back.test');
+    assert.deepEqual(visit.blockers.map((b) => b.trigger), ['scroll']);
+    assert.notEqual(visit.body_tap?.overlay, true);
+    assert.deepEqual(popups, { score: 70, deductions: ['overlay_on_scroll'] });
   });
 
   it('leaves a header, a navigation bar and a small button at 100', async () => {
@@ -132,7 +170,8 @@ describe('layers that float over the article together', { concurrency: 3 }, () =
     const { visit, popups, kinds } = await check('cookie-bar.test');
     assert.deepEqual(popups, { score: 100, deductions: [] });
     assert.deepEqual(kinds, ['bar', 'box', 'consent']);
-    assert.ok(visit.looks[0].floating < 0.1);
+    // The box 5.6% and the header 7.2%.
+    assert.ok(visit.looks[0].floating < 0.15);
   });
 
   it('records an ad that can only be made smaller, and charges it as one that could not be closed', async () => {

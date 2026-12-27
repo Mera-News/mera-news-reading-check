@@ -38,7 +38,7 @@ const routes = {
 
   // A small cookie card that the site's bar holds in its markup and shows at the foot of the screen.
   'https://held.test/story': articlePage({
-    after: siteBar.replace(/<\/div>$/, `<div style="position:fixed;left:0;right:0;bottom:0;height:190px;background:#eef;padding:8px"><p>We use cookies to run this site.</p><button onclick="this.parentElement.remove()">Continue</button></div></div>`),
+    after: siteBar.replace(/<\/div>$/, `<div style="position:fixed;left:0;right:0;bottom:0;height:150px;background:#eef;padding:8px"><p>We use cookies to run this site.</p><button onclick="this.parentElement.remove()">Continue</button></div></div>`),
   }),
 
   // A sheet nobody can see, laid over the whole screen to catch the first touch, and a small cookie bar.

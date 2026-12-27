@@ -77,10 +77,19 @@ for (const [key, fv, ft, pts] of rows) {
   });
 }
 
-test('one small box, the site\'s own bars, ads, buttons and a notice that can be refused cost nothing', () => {
-  const kinds = ['box', 'bar', 'bar', 'ad', 'ad', 'button', 'consent'];
-  const { scores } = score(site([visit({ looks: [look(0.3, 0.5)], layers: kinds.map((kind) => layer({ kind })) })]));
-  assert.deepEqual(scores.criteria.popups, { score: 100, deductions: [] });
+test('one small box, the site\'s own bars, buttons and a notice that can be refused cost nothing, and neither does one ad', () => {
+  const popups = (layers) => score(site([visit({ looks: [look(0.3, 0.5)], layers })])).scores.criteria.popups;
+  const own = ['bar', 'bar', 'button', 'consent'].map((kind) => layer({ kind }));
+  assert.deepEqual(popups([...own, layer()]), { score: 100, deductions: [] });
+  assert.deepEqual(popups([...own, layer({ kind: 'ad' })]), { score: 100, deductions: [] });
+});
+
+test('a floating ad is one more box, unless it is a folded tab or was charged as an overlay already', () => {
+  const popups = (...ads) => score(site([visit({ layers: [layer(), ...ads.map((a) => layer({ kind: 'ad', ...a }))] })])).scores.criteria.popups.score;
+  assert.equal(popups({}), 85);
+  assert.equal(popups({ close: false }, {}), 70);
+  assert.equal(popups({ share: 0.006 }), 100);
+  assert.equal(popups({ shrunk_from: 0.45 }), 85);
 });
 
 test('a stored result from an earlier rubric loses nothing for the translator checks it carries', () => {
@@ -171,34 +180,24 @@ test('the cap applies on 2 of 3 visits and not on 1', () => {
   assert.equal(score(site([wall(), wall()])).scores.capped, true);
 });
 
-test('a site whose Pop-ups score is under 50 has an overall no higher than that score', () => {
+test('a site whose Pop-ups score is under 50 is capped at 40 too', () => {
   const asks = (install) => score(site([visit({ blockers: [blocker()], native_asks: { notification: true, install } })])).scores;
   const low = asks(true);
-  assert.deepEqual([low.criteria.popups.score, low.overall, low.held_by_popups, low.capped], [40, 40, true, false]);
+  assert.deepEqual([low.criteria.popups.score, low.overall, low.capped], [40, 40, true]);
   const fifty = asks(false);
-  assert.equal(fifty.criteria.popups.score, 50);
-  assert.equal(fifty.overall, 88);
-  assert.equal(fifty.held_by_popups, false);
+  assert.deepEqual([fifty.criteria.popups.score, fifty.overall, fifty.capped], [50, 88, false]);
+  // One number, however low Pop-ups is.
+  const worst = score(site([visit({ blockers: [blocker(), blocker({ trigger: 'scroll' }), blocker({ trigger: 'idle', returned: true })] })])).scores;
+  assert.deepEqual([worst.criteria.popups.score, worst.overall], [0, 40]);
 });
 
-test('of the two caps the lower one holds, and an overall already under Pop-ups stays', () => {
-  const stuck = (over) => visit({ blockers: [blocker({ taps_to_clear: 2, returned: true })], ...over });
-  const both = score(site([stuck(), stuck()])).scores;
-  assert.deepEqual([both.criteria.popups.score, both.overall, both.capped, both.held_by_popups], [35, 35, true, true]);
-  const bad = withAds({ density: 0.8 })(withPay('hard')(withStruct({ first_paragraph_screens: 9, article_screens: 1, end_unclear: 3 })(visit({ blockers: [blocker()], looks: [look(0.4)] }))));
-  const lower = score(site([bad], trans({ notranslate: true, lang_declared: null }))).scores;
-  assert.equal(lower.criteria.popups.score, 35);
-  assert.ok(lower.overall < 35);
-  assert.equal(lower.held_by_popups, false);
-});
-
-test('a box passed by watching its ad costs more than any box that closes, and never caps', () => {
+test('a box passed by watching its ad costs more than any box that closes, and is not a box that blocks', () => {
   const worstClosable = score(site([visit({ blockers: [blocker({ taps_to_clear: 3, returned: true })] })])).scores.criteria.popups.score;
   const gate = () => visit({ blockers: [blocker({ kind: 'ad_gate', trigger: 'idle', taps_to_clear: 2, ad_wait_ms: 31_000 })] });
   const { scores } = score(site([gate(), gate()]));
   assert.ok(scores.criteria.popups.score < worstClosable);
   assert.deepEqual(scores.criteria.popups.deductions, ['overlay_on_idle', 'overlay_ad_gate']);
-  assert.equal(scores.capped, false);
+  assert.equal(score(site([gate(), gate(), visit(), visit()])).scores.capped, false);
   // Closed by a close mark of its own, with no ad watched, it is a box like any other.
   const shut = visit({ blockers: [blocker({ kind: 'ad_gate' })] });
   assert.deepEqual(score(site([shut])).scores.criteria.popups.deductions, ['overlay_at_load']);

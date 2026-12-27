@@ -119,7 +119,7 @@ export function renderReport(result, loadShot = () => null) {
     ? `<ul>${r.findings.map((x) => `<li>${esc(x.text)} ${/^https?:\/\//.test(x.guide) ? `<a href="${esc(x.guide)}">How to fix it</a>` : ''}</li>`).join('')}</ul>`
     : '<p>Nothing to fix.</p>';
   return page(`${r.id} reading check`, `${head}
-<div class="lead"><div class="card"><div class="big">${scores.overall == null ? 'Not rated' : Math.round(scores.overall)}</div><div class="mute">Overall${scores.held_by_popups ? ', held at the Pop-ups score' : scores.capped ? ', capped at 40' : ''}${scores.overall == null ? ', too few criteria could be judged' : ''}</div></div>
+<div class="lead"><div class="card"><div class="big">${scores.overall == null ? 'Not rated' : Math.round(scores.overall)}</div><div class="mute">Overall${scores.capped ? `, capped at 40${scores.criteria.popups.score < 50 ? ' because Pop-ups is under 50' : ''}` : ''}${scores.overall == null ? ', too few criteria could be judged' : ''}</div></div>
 <div class="card"><div class="big">${esc(lead?.taps_to_read ?? 'unknown')}</div><div class="mute">Taps to read</div></div>
 <div class="card"><div>${f ? `Article ${pct(f.article)}, ads ${pct(f.ads)}, overlay ${pct(f.overlay)}, site chrome ${pct(f.chrome)}` : 'unknown'}</div><div class="mute">First screen</div></div>
 <div class="card"><div>${sc ? `${num(sc.scroll_screens)} screens to finish, ${num(sc.article_screens)} of article` : 'unknown'}</div><div class="mute">Scroll cost</div></div></div>
