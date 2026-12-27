@@ -69,7 +69,7 @@ are enough of them, and each has to be closed by itself. Also subtract, once per
 | More than one floating box in the visit | 15 for each after the first, 45 at most |
 
 - **When it is looked at.** After 2 seconds and 6 seconds, at the start of the article, after every step
-  of the scroll, back at the top, and then every 5 seconds until the page has been open for 30 seconds.
+  of the scroll, and after the wait back at the top, about 20 seconds after the page opened.
   The result lists every look with its time and the share covered, and every layer with its share, the
   look it was first seen at, its kind and whether it has a close control.
 - **The share** is the part of the screen under any of them. Where two lie over each other the screen is

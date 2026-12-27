@@ -456,13 +456,12 @@ For each article, in order. A screenshot is taken at every step named in bracket
    box is the nearest ancestor of the headline that holds a screen of content and is not the body.
    The visit then carries `article` in `low_confidence`.
 5. Tap plain body text once [body_tap]. Nothing should open.
-6. Scroll back up quickly, wait until the page is quiet, 10 s at most, and then until the page has been
-   open for 30 s (`openMs`), looking every 5 s: some sites put boxes over the article 10 to 25 s
-   after it opened, and a short article is read to its end before that [linger].
+6. Scroll back up quickly and wait until the page is quiet, 3 s at least and 10 s at most [linger].
+   By then a page has been open for about 20 s. A box that comes later is not seen.
 7. Resize once to 320 px wide and check for sideways scroll (`measureStructure` does it).
 
 What floats over the page is looked at (`findLayers`) after 2 s and 6 s, at the start, after every scroll
-step, when a box is first met, and through the wait at the top. A big box is cleared before the look,
+step, when a box is first met, and after the wait at the top. A big box is cleared before the look,
 so it is charged once. The first time the layers together pass the rubric's 30% a picture is kept [layers].
 
 Every screenshot is a 60 quality JPEG at CSS scale, so 412 px wide whatever the device scale factor.

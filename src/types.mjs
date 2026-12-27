@@ -69,7 +69,7 @@
 /**
  * How much of the screen was under what floats over the page, at one moment. Shares are 0 to 1, each point counted once.
  * @typedef {Object} Look
- * @property {string} step      'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'start' | 'scroll_N' | 'top' | 'wait' | 'linger'
+ * @property {string} step      'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'start' | 'scroll_N' | 'linger'
  * @property {number} at_ms     Time since the page was asked for.
  * @property {number} covered   Everything that floats, the site's own bars and a big box too.
  * @property {number} floating  What the rubric counts: without the site's own bars, a consent notice that

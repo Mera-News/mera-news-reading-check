@@ -120,7 +120,7 @@ after(() => web?.browser.close());
 
 async function check(host, model = decider()) {
   const site = { id: host, urls: [`https://${host}/story`] };
-  const result = await checkSite({ browser: web.browser, site, agent, decider: model, options: { outDir, fetchText: web.fetchText, openMs: 0 } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider: model, options: { outDir, fetchText: web.fetchText } });
   return { result, visit: result.visits[0], criteria: score(result).scores?.criteria, calls: model.calls };
 }
 const labels = (visit) => visit.taps.map((t) => t.label);

@@ -36,7 +36,7 @@ before(async () => {
     createDecider: () => createDecider({}),
     checkSite: (a) => {
       checked.push(a.site.id);
-      return checkSite({ ...a, options: { ...a.options, fetchText: web.fetchText, openMs: 0 } });
+      return checkSite({ ...a, options: { ...a.options, fetchText: web.fetchText } });
     },
     score,
     findings,

@@ -49,8 +49,6 @@ const routes = {
   }),
   // A bar across the bottom edge that is about to open the next story is no navigation bar.
   'https://read-next.test/story': articlePage({ after: fixed('bottom:0;left:0;right:0;height:130px', '<p>Also read. Opens in 10 s</p><a href="/n">The next story</a> <button>Cancel</button> <button>Read now</button>') }),
-  // The page is short and read in seconds; the boxes come while a reader would still be on it.
-  'https://late.test/story': articlePage({ body: paragraphs(3), after: toast + later(24000, subscribe) }),
   // The grip of a top ad makes it smaller, twice, and never takes it away.
   'https://shrinks.test/story': articlePage({
     after: `<ins class="ad-slot" data-anchor-status="displayed" style="display:block;position:fixed;top:0;left:0;width:100%;height:380px;background:#dde;z-index:9"><p>Video available</p>
@@ -71,9 +69,9 @@ before(async () => {
 });
 after(() => web?.browser.close());
 
-async function check(host, options = { openMs: 12_000 }) {
+async function check(host) {
   const site = { id: host, urls: [`https://${host}/story`] };
-  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, fetchText: web.fetchText, ...options } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, fetchText: web.fetchText } });
   const { scores, lead } = score(result);
   const [visit] = result.visits;
   assert.equal(visit.outcome, 'read');
@@ -135,12 +133,6 @@ describe('layers that float over the article together', { concurrency: 3 }, () =
     assert.deepEqual(popups, { score: 100, deductions: [] });
     assert.deepEqual(kinds, ['bar', 'box', 'consent']);
     assert.ok(visit.looks[0].floating < 0.1);
-  });
-
-  it('waits until the page has been open for 30 seconds before the last look', async () => {
-    const { visit, popups } = await check('late.test', {});
-    assert.ok(visit.looks.at(-1).at_ms >= 30_000);
-    assert.deepEqual(popups, { score: 85, deductions: ['layers_many'] });
   });
 
   it('records an ad that can only be made smaller, and charges it as one that could not be closed', async () => {

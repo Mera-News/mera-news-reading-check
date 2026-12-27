@@ -80,7 +80,7 @@ after(() => web?.browser.close());
 
 async function check(host) {
   const site = { id: host, urls: [`https://${host}/story`] };
-  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, fetchText: web.fetchText, openMs: 0 } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, fetchText: web.fetchText } });
   return { visit: result.visits[0], criteria: score(result).scores?.criteria };
 }
 
@@ -88,7 +88,7 @@ describe('boxes with a way out that is not spelled out', { concurrency: 5 }, () 
   it('stops when the decisions endpoint refuses the key, rather than judging the box by rules', async () => {
     const refused = createDecider({ DECISIONS_URL: 'https://decisions.test/v1', DECISIONS_API_KEY: 'dead' }, async () => new Response('{"error":{"message":"User not found."}}', { status: 401 }));
     const site = { id: 'refused-key.test', urls: ['https://refused-key.test/story'] };
-    await assert.rejects(checkSite({ browser: web.browser, site, agent, decider: refused, options: { outDir, fetchText: web.fetchText, openMs: 0 } }), KeyRefused);
+    await assert.rejects(checkSite({ browser: web.browser, site, agent, decider: refused, options: { outDir, fetchText: web.fetchText } }), KeyRefused);
   });
 
   it('closes a box by a close control drawn as an icon', async () => {

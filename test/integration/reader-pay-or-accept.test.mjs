@@ -99,7 +99,7 @@ after(() => web?.browser.close());
 
 async function check(host, paths = ['/story']) {
   const site = { id: host, urls: paths.map((p) => `https://${host}${p}`) };
-  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, fetchText: web.fetchText, openMs: 0 } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider: decider(), options: { outDir, fetchText: web.fetchText } });
   return { result, visit: result.visits[0], criteria: score(result).scores?.criteria };
 }
 const labels = (visit) => visit.taps.filter((t) => t.purpose === 'dismiss').map((t) => t.label);

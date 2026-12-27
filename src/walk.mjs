@@ -36,11 +36,6 @@ const WALL_BOX_SURE = 0.8;
 const AD_WAIT_MS = 60_000;
 const AD_POLL_MS = 2000;
 const AD_QUIET_MS = 30_000;
-// How long a page is kept open before the last look, and how often it is looked at while the reader
-// waits: some sites put boxes over the article 10 to 25 seconds after it opened, and a short article
-// is read to its end before that.
-const OPEN_MS = 30_000;
-const WAIT_LOOK_MS = 5000;
 const PROXY_ERROR = /ERR_PROXY_|ERR_TUNNEL_CONNECTION_FAILED/;
 const CHALLENGE = /<title>\s*(Just a moment|Attention Required|Access Denied|Pardon Our Interruption|Robot Check|Are you a robot|Client Challenge)|cf-chl-|challenge-platform|captcha-delivery\.com|px-captcha|_Incapsula_Resource|perfdrive\.com|Radware Block Page|think that you are a bot|confirm you are human|awswaf|Enter the characters seen in the image/i;
 // A captcha frame or widget on the page. The tool never solves one.
@@ -975,13 +970,6 @@ async function visit(s, v, index, moved = null) {
   // 6. Back to the top, then wait for the page to go quiet.
   await page.evaluate(() => scrollTo(0, 0));
   await Promise.all([settle(3000), page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {})]);
-  await clear('idle');
-  await look('top');
-  for (let left; (left = started + s.openMs - Date.now()) > 0;) {
-    await settle(Math.min(left, WAIT_LOOK_MS));
-    await clear('idle');
-    await look('wait');
-  }
   await shot('linger', 'Back at the top, waiting');
   await clear('idle');
   await look('linger');
@@ -997,7 +985,7 @@ async function visit(s, v, index, moved = null) {
 
 async function attempt(s, proxy, options) {
   const { browser, site, agent } = s;
-  Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS, openMs: options.openMs ?? OPEN_MS, loadMs: options.loadMs ?? LOAD_MS, recordDir: options.recordDir ?? null });
+  Object.assign(s, { proxy, reserved: false, translation: null, adWaitMs: options.adWaitMs ?? AD_WAIT_MS, loadMs: options.loadMs ?? LOAD_MS, recordDir: options.recordDir ?? null });
   const visits = [];
   s.result.visits = visits;
   s.asked = 0;

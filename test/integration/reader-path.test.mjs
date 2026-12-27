@@ -257,7 +257,7 @@ after(() => web?.browser.close());
 // Checks one synthetic site and scores it, as the command line does.
 async function check(host, { path = '/story', paths = [path], decider = fakeDecider() } = {}) {
   const site = { id: host, urls: paths.map((p) => `https://${host}${p}`) };
-  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, fetchText: web.fetchText, openMs: 0 } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, fetchText: web.fetchText } });
   const { scores, lead } = score(result);
   Object.assign(result, { scores, lead, findings: scores ? findings(result, scores) : [] });
   assert.ok(!JSON.stringify(result).includes(SECRET.slice(0, 30)), 'article text leaked into the result');
