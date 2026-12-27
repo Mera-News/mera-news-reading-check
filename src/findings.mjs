@@ -1,5 +1,5 @@
 // One plain sentence per rule that cost points. Pure: no I/O.
-import { isBox, lost, stuckOnOverlay } from './score.mjs';
+import { adOnOpening, isBox, lost, stuckOnOverlay } from './score.mjs';
 
 const G = 'https://mera.news/docs/guide/';
 const GUIDE = {
@@ -24,6 +24,7 @@ export const FINDING_KEYS = {
   notification_ask: [],
   install_prompt: [],
   ad_density: ['percent'],
+  ad_on_opening: ['percent'],
   sticky_ad: [],
   autoplay_sound: [],
   docking_video: [],
@@ -67,6 +68,7 @@ const TEXT = {
   notification_ask: () => ['The page asks to send notifications before the reader has asked for anything.', {}],
   install_prompt: () => ['The page offers an app install over the article.', {}],
   ad_density: ({ max }) => { const percent = Math.round(max((v) => v.ads?.density) * 100); return [`Ads take up ${percent}% of the article's length.`, { percent }]; },
+  ad_on_opening: ({ max }) => { const percent = Math.round(max((v) => adOnOpening(v)?.coverage) * 100); return [`An ad covers ${percent}% of the screen as soon as the page opens.`, { percent }]; },
   sticky_ad: () => ['A fixed ad covers more than 30% of the screen.', {}],
   autoplay_sound: () => ['A video plays with sound without being asked to.', {}],
   docking_video: () => ['A video detaches and follows the reader while scrolling.', {}],

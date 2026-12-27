@@ -15,6 +15,7 @@ export const DEDUCTIONS = {
   notification_ask: D('popups', 15, 'Asked for notification permission'),
   install_prompt: D('popups', 10, 'App install prompt'),
   ad_density: D('ads', 100, 'Ad density above 30% of the article'),
+  ad_on_opening: D('ads', 45, 'A large ad covers the article on opening'),
   sticky_ad: D('ads', 30, 'Sticky ad covers more than 30% of the screen'),
   autoplay_sound: D('ads', 30, 'Video plays with sound'),
   docking_video: D('ads', 15, 'Video follows the reader'),
@@ -50,6 +51,11 @@ const adGate = (b) => b.cleared && b.ad_wait_ms != null;
 // and was charged for that.
 export const isBox = (l) => l.kind === 'box' || (l.kind === 'ad' && l.share >= 0.02 && !l.shrunk_from);
 
+// An overlay there at load that is an ad: the look it was met at saw an element of the ad lists there, and it was
+// read as an ad or as one for an app. Such elements also carry notices, walls and lists of more stories.
+export const adOnOpening = (v) => v.blockers.find((b) => b.trigger === 'load' && ['ad', 'app_prompt'].includes(b.kind) && !b.compliant_consent
+  && v.looks?.some((k) => k.step === b.step && k.layers?.some((l) => l.kind === 'overlay' && l.ad && l.share > 0.3)));
+
 // Each rater returns [[key, points], ...], the rows that applied.
 function popups(v) {
   const out = [];
@@ -77,9 +83,14 @@ function popups(v) {
 function ads(v) {
   const a = v.ads;
   const out = [];
+  // Few slots were filled, and the site is rated for the ad it opened on alone: the others are not known.
+  const few = a.served === false;
   const d = a.density;
-  if (d > 0.3) out.push(['ad_density', d >= 0.6 ? 100 : ((d - 0.3) / 0.3) * 100]);
-  if (a.sticky_max_share > 0.3) out.push(['sticky_ad', 30]);
+  if (!few && d > 0.3) out.push(['ad_density', d >= 0.6 ? 100 : ((d - 0.3) / 0.3) * 100]);
+  // The same ad has one row here.
+  if (adOnOpening(v)) out.push(['ad_on_opening', 45]);
+  else if (a.sticky_max_share > 0.3) out.push(['sticky_ad', 30]);
+  if (few) return out;
   if (a.autoplay_sound) out.push(['autoplay_sound', 30]);
   if (a.docking_video) out.push(['docking_video', 15]);
   return out;
@@ -125,11 +136,11 @@ export const stuckOnOverlay = (v) => v.outcome === 'could_not_clear' && v.blocke
 const RATERS = { popups, ads, paywall, structure };
 const FACTS = { popups: 'blockers', ads: 'ads', paywall: 'paywall', structure: 'structure' };
 
-// Why a visit is not rated for a criterion, or null when it is.
-function skip(c, v) {
+// Why a visit is not rated for a criterion, or null when it is. `opened`: every article opened on a large ad.
+function skip(c, v, opened) {
   if (['blocked', 'not_an_article', 'error'].includes(v.outcome)) return v.outcome;
   if (v.outcome === 'could_not_clear' && (c === 'paywall' || (c === 'popups' && !stuckOnOverlay(v)))) return 'could_not_clear';
-  if (c === 'ads' && v.ads && v.ads.served === false) return 'ads_not_served';
+  if (c === 'ads' && v.ads && v.ads.served === false && !opened) return 'ads_not_served';
   // The clock ran out on a read before the wait at the top was over: what a tap on the text or the wait brings up is not known.
   if (c === 'popups' && v.outcome === 'read' && !v.ads && v.low_confidence?.includes('timeout')) return 'timeout';
   if (!v[FACTS[c]]) return 'no_facts';
@@ -139,11 +150,13 @@ function skip(c, v) {
 // Per criterion: { rows: [[key, points], ...] per rated visit, why: reason of the first skipped visit }.
 function rate(result) {
   const out = {};
+  const seen = result.visits.filter((v) => !['blocked', 'not_an_article', 'error'].includes(v.outcome));
+  const opened = seen.every(adOnOpening);
   for (const c of ['popups', 'ads', 'paywall', 'structure']) {
     const rows = [];
     let why = null;
     for (const v of result.visits) {
-      const r = skip(c, v);
+      const r = skip(c, v, opened);
       if (r) why ??= r;
       else rows.push(RATERS[c](v));
     }

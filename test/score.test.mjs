@@ -203,6 +203,40 @@ test('a box passed by watching its ad costs more than any box that closes, and i
   assert.deepEqual(score(site([shut])).scores.criteria.popups.deductions, ['overlay_at_load']);
 });
 
+const adOver = (over = {}, share = 0.5, ad = true) => visit({
+  blockers: [blocker({ kind: 'ad', coverage: share, ...over })],
+  looks: [{ step: 'blocked_1', covered: share, floating: 0, layers: [{ id: 'a', kind: 'overlay', share, ad }] }],
+});
+
+test('a large ad there on opening costs 45 under Ads on top of its box, and lands a site with no other fault 18 points lower', () => {
+  const both = score(site([adOver(), adOver()])).scores;
+  assert.deepEqual([both.criteria.popups.score, both.criteria.ads.score, both.overall, both.capped], [65, 55, 82, false]);
+  assert.deepEqual(both.criteria.ads.deductions, ['ad_on_opening']);
+  // On one of two articles it is half of that.
+  assert.equal(score(site([adOver(), visit()])).scores.overall, 91);
+  // It takes the place of the row for a sticky ad: one ad has one row under Ads.
+  assert.equal(score(site([withAds({ sticky_max_share: 0.5 })(adOver())])).scores.criteria.ads.score, 55);
+});
+
+test('only an overlay that is an ad and was there at load is a large ad on opening', () => {
+  const ads = (v) => score(site([v])).scores.criteria.ads.score;
+  assert.equal(ads(adOver({ trigger: 'scroll' })), 100);
+  // Frames the ad lists know also carry notices, walls and lists of more stories.
+  for (const kind of ['consent', 'paywall', 'newsletter', 'other']) assert.equal(ads(adOver({ kind })), 100);
+  // An ad for an app is read as either.
+  assert.equal(ads(adOver({ kind: 'app_prompt' })), 55);
+  // The publisher's own offer, which no ad list knows.
+  assert.equal(ads(adOver({}, 0.5, false)), 100);
+  assert.equal(ads(visit({ blockers: [blocker({ kind: 'ad' })] })), 100);
+});
+
+test('a site whose every article opens on a large ad is rated for that ad, and only for it, however few of its slots were filled', () => {
+  const few = withAds({ served: false, density: 0.6, sticky_max_share: 0.5 });
+  assert.deepEqual(score(site([few(adOver()), few(adOver())])).scores.criteria.ads, { score: 55, deductions: ['ad_on_opening'] });
+  assert.equal(score(site([few(adOver()), few(visit())])).scores.criteria.ads.score, null);
+  assert.equal(score(site([few(visit()), few(visit())])).scores.criteria.ads.score, null);
+});
+
 test('a non-rated status gives null scores and lead', () => {
   assert.deepEqual(score({ status: 'blocked', visits: [], translation: null }), { scores: null, lead: null });
 });

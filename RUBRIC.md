@@ -142,14 +142,27 @@ Then subtract:
 | What happened | Points |
 |---|---|
 | A sticky ad covers more than 30% of the screen | 30 |
+| A large ad covers the article as the page opens (replaces the row above) | 45 |
 | A video plays with sound without being asked to | 30 |
 | A video detaches and follows the reader while scrolling | 15 |
+
+**A large ad on opening** is an overlay of section 1 that was there at load, covers more than 30% of the
+screen and is an ad: its element or its frame is one the ad lists know, and what it shows was read as an
+ad or as a prompt to install an app. A notice, a wall, a sign-up or a list of more stories in such a frame
+is not one, and neither is a box no ad list knows, such as an offer of the publisher's own. An ad that
+stands between the paragraphs and scrolls with them is never one, whatever its size.
+
+It costs points under Pop-ups for lying over the article, as every box does, and here for the size of the
+ad, as a sticky ad does. A site where both articles open on one, and nothing else is wrong, ends 18
+points lower; where one of the two does, 9 points lower. The result names the look it was met at and the
+share of the screen it covered.
 
 Anchor: the Better Ads Standards for the mobile web.
 
 **Ads that were not served are not "no ads".** A tool visiting a page is often shown fewer ads
 than a reader. The tool reads the ad slots the page declares and how many were filled. If fewer
-than half were filled, Ads is not rated for that visit, with the reason `ads_not_served`.
+than half were filled, Ads is not rated for that visit, with the reason `ads_not_served`. When every
+article opened on a large ad it is rated all the same, for that ad and nothing else.
 
 ### 3. Paywall on first open (weight 20)
 

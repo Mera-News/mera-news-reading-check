@@ -143,7 +143,7 @@ After a change to the rubric, score a folder of results again without visiting t
 npm run rescore -- --out out
 ```
 
-Only scored results from an earlier rubric version change, with `checked_at` set to the time of the rescore. A result from before rubric 7 does not say what floated over the article, so it is left as it is until the next visit.
+Only scored results that today's rules score otherwise change, with `checked_at` set to the time of the rescore. A result from before rubric 7 does not say what floated over the article, so it is left as it is until the next visit.
 
 ## Docker
 

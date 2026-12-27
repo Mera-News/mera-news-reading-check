@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -199,19 +199,20 @@ async function runSite(site, ctx) {
   return { result, ...(await writeResult(result, out, d)) };
 }
 
-// Scores stored results again under the current rubric, with no visit. A result already on it is left alone,
-// and so is one from before the floating layers were recorded: only a new visit can tell what they cost.
+// Scores stored results again under the current rubric, with no visit. A result that would get the scores it
+// has is left alone, and so is one from before the floating layers were recorded: only a new visit can tell what they cost.
 async function rescoreAll(out, d, log, version) {
   let n = 0;
   let old = 0;
   for (const name of (await readdir(out)).filter((f) => f.endsWith('.json')).sort()) {
     const result = await readJson(join(out, name));
-    if (!result?.id || !result.scores || result.scores.rubric_version === version) continue;
+    if (!result?.id || !result.scores) continue;
+    const { scores, lead } = d.score(result);
+    if (isDeepStrictEqual(scores, result.scores)) continue;
     if (result.visits.some((v) => ['read', 'wall', 'could_not_clear'].includes(v.outcome) && !v.looks)) {
       old++;
       continue;
     }
-    const { scores, lead } = d.score(result);
     // The result changed now: a store that keeps the newest result by its time must take it.
     Object.assign(result, { checked_at: new Date().toISOString(), scores, lead, findings: scores ? d.findings(result, scores) : [] });
     await writeResult(result, out, d);

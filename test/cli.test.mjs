@@ -191,24 +191,31 @@ test('collect builds results.jsonl and index.html', async () => {
   assert.ok((await readdir(out)).includes('results.jsonl'));
 });
 
-test('rescore scores again, under the current rubric, only the scored results from an earlier one that hold the facts it needs', async () => {
+test('rescore scores again the scored results that the rules of today score otherwise and that hold the facts they need', async () => {
   const out = await tmp();
-  const stored = { 'a.com': 4, 'b.com': 5, 'c.com': null, 'd.com': 4 };
+  const stored = { 'a.com': 4, 'b.com': 5, 'c.com': null, 'd.com': 4, 'e.com': 5 };
   for (const [id, version] of Object.entries(stored)) {
-    const scores = version ? { rubric_version: version, overall: 50 } : null;
+    const scores = version ? { rubric_version: version, overall: 50, criteria: {} } : null;
     await writeFile(join(out, `${fileId(id)}.json`), JSON.stringify({ id, status: version ? 'rated' : 'blocked', checked_at: 'then', visits: [{ outcome: 'read', ...(id !== 'd.com' && { looks: [] }) }], scores }));
   }
   const { deps } = fakes();
   deps.RUBRIC_VERSION = 5;
+  // b.com would get the scores it has. e.com was scored before a rule of the current version changed.
+  deps.score = ({ id }) => ({ scores: { rubric_version: 5, overall: id === 'b.com' ? 50 : 80, criteria: {} }, lead: null });
   const { code, lines } = await run(['rescore', '--out', out], deps);
   assert.equal(code, 0);
   for (const id of Object.keys(stored)) {
     const r = JSON.parse(await readFile(join(out, `${fileId(id)}.json`), 'utf8'));
-    const rescored = id === 'a.com';
+    const rescored = ['a.com', 'e.com'].includes(id);
     assert.equal(r.scores?.overall ?? null, rescored ? 80 : stored[id] ? 50 : null, id);
     // A store that keeps the newest result by its time must see the rescored one as newer.
     assert.equal(r.checked_at !== 'then', rescored, id);
     assert.equal(existsSync(join(out, fileId(id), 'report.html')), rescored, id);
   }
-  assert.deepEqual(lines, ['1 sites scored again under rubric version 5. 1 need a new visit: their results do not say what floats over the article.']);
+  assert.deepEqual(lines, ['2 sites scored again under rubric version 5. 1 need a new visit: their results do not say what floats over the article.']);
+  // A second time over the same folder changes nothing.
+  const files = async () => Object.fromEntries(await Promise.all(Object.keys(stored).map(async (id) => [id, await readFile(join(out, `${fileId(id)}.json`), 'utf8')])));
+  const before = await files();
+  assert.match((await run(['rescore', '--out', out], deps)).lines[0], /^0 sites/);
+  assert.deepEqual(await files(), before);
 });

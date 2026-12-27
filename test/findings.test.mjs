@@ -53,6 +53,7 @@ test('every finding key is listed in FINDING_KEYS and carries exactly the values
     site([visit({ blockers: [blocker({ kind: 'ad_gate', ad_wait_ms: 31_400 })] })]),
     site([visit({ outcome: 'could_not_clear', blockers: [blocker({ cleared: false, taps_to_clear: null })] })]),
     site([visit({ looks: [{ step: 'linger', covered: 0.5, floating: 0.4 }], layers: [layer(), layer()] })]),
+    site([visit({ blockers: [blocker({ kind: 'ad' })], looks: [{ step: 'blocked_1', floating: 0, layers: [{ kind: 'overlay', share: 0.6, ad: true }] }] })]),
     site([visit({ ads: { ...v0.ads, density: 0.4, sticky_max_share: 0.4, autoplay_sound: true, docking_video: true } })]),
     ...['metered', 'signup', 'lead_in', 'hard'].map((l) => site([pay(l)])),
     site([st({ first_paragraph_screens: 1.7, article_screens: 2, scroll_screens: 10, interruptions: 5, continue_buttons: 1, pages: 3, end_unclear: 2 })]),

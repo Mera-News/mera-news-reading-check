@@ -322,8 +322,8 @@ reading-check <article-url>...            check one site from article URLs
 reading-check --feed <feed-url>           check one site from its feed
 reading-check --input sites.jsonl         check many sites, one JSON SiteInput per line
 reading-check collect --out <dir>         build results.jsonl and index.html from <dir>/*.json
-reading-check rescore --out <dir>         score the scored results from an earlier rubric version again,
-                                          with no visit. One from before the floating layers were
+reading-check rescore --out <dir>         score again, with no visit, the scored results that
+                                          today's rules score otherwise. One from before the floating layers were
                                           recorded is left as it is: it needs a new visit
 
 --out <dir>              output folder (default: out)
