@@ -69,24 +69,36 @@ are enough of them, and each has to be closed by itself. Also subtract, once per
 | More than one floating box or ad in the visit | 15 for each after the first, 45 at most |
 
 - **When it is looked at.** After 2 seconds and 6 seconds, at the start of the article, after every step
-  of the scroll, and after the wait back at the top, about 20 seconds after the page opened.
-  The result lists every look with its time and the share covered, and every layer with its share, the
-  look it was first seen at, its kind and whether it has a close control.
+  of the scroll, each time a big box is first met, and after the wait back at the top, about 20 seconds
+  after the page opened. The result lists every look with its time, the share covered and everything that
+  floated at it: its kind, share and place, and whether it has a close control (unknown for an ad whose
+  frame does not show one). A big box is in the list too.
 - **The share** is the part of the screen under any of them. Where two lie over each other the screen is
   counted once. What an overlay above was charged for is left out.
-- **The site's own bars** are its header at the top edge, up to a quarter of the screen, and one
-  navigation bar at the bottom edge, up to a tenth of it. They are never a box, and by themselves they cost
+- **A box is charged once.** One that is small at first and then covers the article alone is charged as an
+  overlay from the start, and not for the time it was small. What a layer turns out to be at a later look
+  (a notice whose words come late, an ad that loads late) it was at the looks before that too.
+- **The site's own bars** are its header at the top edge, up to a quarter of the screen, one
+  navigation bar at the bottom edge, up to a tenth of it, and anywhere above the bottom edge what the
+  page itself marks as a header, navigation or footer, up to a quarter of it. They are never a box, and by themselves they cost
   nothing, whatever they cover together. Once a box or an ad floats with them they count for the share:
   the reader has only what all of them leave. A bar with something to close is a box, unless it is the
-  header with the link to the front page.
-- **What is never counted:** a consent notice that can be refused.
+  header with a link to the front page, or to the front page of one language such as `/en/`.
+- **What is never counted:** a consent notice that can be refused, and Google's cards "How your data is
+  used" and "Privacy and cookie settings", which it shows only where the law asks for them. A small notice is told by its words and by the
+  label of its refusal. That works in English, French, German, Dutch, Italian, Spanish, Portuguese,
+  Catalan, Galician, Basque, Swedish, Danish, Norwegian, Polish, Russian and Japanese, and in Indonesian,
+  Slovak, Czech, Greek, Chinese, Korean, Arabic, Hindi, Bengali, Hungarian, Romanian, Vietnamese and
+  Turkish for notices that name cookies. In any other language, or under a label of the site's own
+  making, a small notice counts as a box.
 - **What counts for the share and not as a box:** anything as small as a button (under 2% of the screen,
-  with nothing to close), an ad folded away to a tab under 2%, and an ad that covered the article alone
-  and was charged for that above.
+  with nothing to close), an ad folded away to a tab under 2%, and an ad that covered the article alone,
+  was charged for that above and is still there, smaller, after its close mark was tapped.
 - **One is free, a box or an ad.** A small banner that is easy to close is what Google's guidance asks for
   in place of a pop-up. Every further one is one more thing between the reader and the text, and costs
   what a second tap costs above. A page that draws its box again, or shows several in one place, one after
-  another or one over another, has one box there.
+  another or one over another, has one box there. So has an ad slot that fills again at another height, as
+  long as the two are never seen together.
 
 Anchor: the Better Ads Standards name 30% of the screen as the line for a large sticky ad on a phone. The
 line here is the same, for everything that sticks together.
@@ -108,7 +120,8 @@ offers a way to refuse on its first screen. Its tap still counts in taps to read
 an ordinary overlay when it has no way to refuse, when it is "pay or accept", when it carries a
 promotion, or when it sends the reader to another page. When the refusal a notice shows does not
 refuse (it leads to an offer, to a row of ads to watch, or back to the same notice), the tool
-accepts instead, and the notice's taps to clear are counted from the accept tap.
+accepts instead, and the notice's taps to clear are counted from the accept tap. A box known for one of
+the page's ads, that says nothing of cookies or consent, is an ad whatever stands on it.
 
 ### 2. Ads (weight 20)
 
@@ -276,7 +289,8 @@ Some judgements are made by a decision model: what kind of overlay this is, whic
 it, what kind of wall stopped the reader, how clear the article's end is. Each answer comes with a
 probability. An answer below the confidence floor is listed in the result as low confidence. With
 no decision model at all, the tool uses its built-in rules alone and marks those judgements low
-confidence.
+confidence. When a model is set and gives no answer, also at a second try, the visit is an `error` with the
+reason `model_no_answer` and carries no score: the rules alone may judge the same page differently.
 
 A page that reserves text and data mining rights is never sent to a model. It is judged by the
 built-in rules alone, and the result says so.

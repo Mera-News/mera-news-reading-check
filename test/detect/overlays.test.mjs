@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, devices } from 'playwright';
-import { findBlocker, recordLook, tapButton } from '../../src/detect/overlays.mjs';
+import { findBlocker, findLayers, recordLook, tapButton } from '../../src/detect/overlays.mjs';
 
 const ARTICLE = `<article><h1>Headline</h1>${'<p>Body text of the story, long enough to fill a line or two.</p>'.repeat(40)}</article>`;
 const doc = (body, style = '') =>
@@ -301,8 +301,8 @@ test('a control that another box half covers is tapped where a touch reaches it'
 test('a layer keeps one entry over the looks, and becomes what it turns out to be', () => {
   const at = (id, over = {}) => ({ id, kind: 'box', share: 0.06, box: { top: 0, bottom: 50, left: 0, right: 412 }, close: false, text: id, ad: false, ...over });
   const kinds = (...looks) => {
-    const visit = { looks: [], layers: [] };
-    looks.forEach((layers, i) => recordLook(visit, `scroll_${i}`, { covered: 0, floating: 0, layers }));
+    const visit = { looks: [], layers: [], taps: [{ step: 'blocked_1', purpose: 'dismiss' }] };
+    looks.forEach((layers, i) => recordLook(visit, layers.some((l) => l.alone) ? 'blocked_1' : `scroll_${i}`, { covered: 0, layers }));
     return visit.layers.map((l) => l.kind + (l.shrunk_from ? ' shrunk' : ''));
   };
   // A header half off the screen, on a page moved sideways, looks like a box for one look.
@@ -319,8 +319,75 @@ test('a layer keeps one entry over the looks, and becomes what it turns out to b
   // It slid into that place from below.
   const low = { share: 0.02, box: { top: 30, bottom: 50, left: 0, right: 412 } };
   assert.deepEqual(kinds([at('a')], [at('a'), at('b', low)], [at('a', { share: 0.01 }), at('b', { kind: 'ad' })]), ['ad']);
-  const big = at('a', { kind: 'overlay', share: 0.45, ad: true });
+  const big = at('a', { kind: 'overlay', alone: true, share: 0.45, ad: true });
   assert.deepEqual(kinds([big], [at('a', { kind: 'ad', share: 0.13 })]), ['ad shrunk']);
   // Folded away to a tab: that is closed.
   assert.deepEqual(kinds([big], [at('a', { kind: 'ad', share: 0.006 })]), ['ad']);
+});
+
+test('a big box that comes up between the look for one and the look at the layers is no layer', async () => {
+  await page.goto('http://site.test/modal');
+  assert.deepEqual((await findLayers(page, null, false)).layers.map((l) => [l.kind, l.alone]), [['overlay', false]]);
+  assert.deepEqual((await findLayers(page, null, true)).layers.map((l) => [l.kind, l.alone]), [['overlay', true]]);
+});
+
+const layer = (id, over = {}) => ({ id, kind: 'box', share: 0.06, box: { top: 0, bottom: 50, left: 0, right: 412 }, close: false, text: id, ad: false, ...over });
+const recorded = (steps, taps = []) => {
+  const visit = { looks: [], layers: [], taps };
+  for (const [step, layers] of steps) recordLook(visit, step, { covered: 0, layers });
+  return visit;
+};
+
+test('a small box that grows until it covers the article alone is that overlay from the start', () => {
+  const head = layer('h', { kind: 'bar', share: 0.0625 });
+  const v = recorded([
+    ['arrive_2s', [head, layer('n', { share: 0.28, box: { top: 600, bottom: 839, left: 0, right: 412 } })]],
+    ['arrive_6s', [head, layer('n', { kind: 'overlay', alone: true, share: 0.75, box: { top: 210, bottom: 839, left: 0, right: 412 } })]],
+  ]);
+  assert.deepEqual(v.layers.map((l) => l.kind), ['bar']);
+  assert.deepEqual(v.looks.map((l) => l.floating), [0, 0]);
+  assert.deepEqual(v.looks[0].layers.map((l) => l.kind), ['bar', 'overlay']);
+  // What only stands on the box that grew stays what it was.
+  const on = recorded([['arrive_2s', [layer('t')]], ['arrive_6s', [layer('t', { kind: 'overlay' }), layer('n', { kind: 'overlay', alone: true, share: 0.75 })]]]);
+  assert.deepEqual(on.layers.map((l) => l.kind), ['box']);
+});
+
+test('every look keeps what it saw, a big box too', () => {
+  const box = { top: 210, bottom: 839, left: 0, right: 412 };
+  const v = recorded([['blocked_1', [layer('n', { kind: 'overlay', alone: true, share: 0.75, box, close: null })]]]);
+  assert.deepEqual(v.looks[0].layers, [{ id: 'n', kind: 'overlay', share: 0.75, box, close: null, ad: false }]);
+});
+
+test('a notice whose words come late is a consent notice in the looks before that too', () => {
+  const slot = { share: 0.27, box: { top: 610, bottom: 839, left: 0, right: 412 } };
+  const head = layer('h', { kind: 'bar', share: 0.0625 });
+  for (const late of ['n', 'redrawn']) {
+    const v = recorded([['arrive_2s', [head, layer('n', { ...slot, text: '' })]], ['arrive_6s', [head, layer(late, { ...slot, kind: 'consent', text: 'We use cookies' })]]]);
+    assert.deepEqual(v.looks.map((l) => l.floating), [0, 0]);
+    assert.deepEqual(v.layers.map((l) => l.kind), ['bar', 'consent']);
+  }
+  // A strip that comes up where the notice was is no notice.
+  const strip = recorded([['arrive_2s', [layer('n', { ...slot, kind: 'consent' })]], ['linger', [layer('s', slot)]]]);
+  assert.deepEqual(strip.layers.map((l) => l.kind), ['consent', 'box']);
+  assert.deepEqual(strip.looks.map((l) => l.floating), [0, 0.27]);
+});
+
+test('an ad is one that could not be closed only after a tap on it', () => {
+  const big = layer('a', { kind: 'overlay', alone: true, ad: true, share: 0.45 });
+  const small = layer('a', { kind: 'ad', ad: true, share: 0.13 });
+  const tap = [{ step: 'blocked_1', purpose: 'dismiss' }];
+  assert.equal(recorded([['blocked_1', [big]], ['start', [small]]], tap).layers[0].shrunk_from, 0.45);
+  // It folded by itself before anything was tapped.
+  assert.equal(recorded([['arrive_2s', [big]], ['start', [small]]], tap).layers[0].shrunk_from, undefined);
+  assert.equal(recorded([['blocked_1', [big]], ['start', [small]]]).layers[0].shrunk_from, undefined);
+});
+
+test('an ad slot that fills again at another height is one ad, and two seen together are two', () => {
+  const ad = (id, top, over = {}) => layer(id, { kind: 'ad', ad: true, box: { top, bottom: 839, left: 0, right: 412 }, ...over });
+  assert.equal(recorded([['start', [ad('a', 789)]], ['scroll_1', [ad('b', 739)]]]).layers.length, 1);
+  // Known for an ad only at the second look.
+  assert.equal(recorded([['start', [ad('a', 789)]], ['scroll_1', [{ ...ad('b', 739), kind: 'box' }]], ['scroll_2', [ad('b', 739)]]]).layers.length, 1);
+  assert.equal(recorded([['start', [ad('a', 789)]], ['scroll_1', [ad('a', 789), ad('b', 739)]]]).layers.length, 2);
+  const top = layer('t', { kind: 'ad', ad: true, box: { top: 0, bottom: 100, left: 0, right: 412 } });
+  assert.equal(recorded([['start', [ad('a', 789)]], ['scroll_1', [top]]]).layers.length, 2);
 });

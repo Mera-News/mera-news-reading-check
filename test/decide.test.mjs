@@ -66,6 +66,49 @@ test('a refusal or a bad type leaves the other answers', async () => {
   assert.equal(await all.decide(request), null);
 });
 
+// Answers each call with the next of `replies` (a function may throw) and keeps when it was called.
+const inTurn = (...replies) => {
+  const at = [];
+  const fetchImpl = async () => { const next = replies[Math.min(at.length, replies.length - 1)]; at.push(Date.now()); return next(); };
+  return { at, fetchImpl };
+};
+const ok = () => new Response(JSON.stringify(good));
+
+test('a failure that may pass is tried once more, and one that will not is not', async () => {
+  const env = { DECISIONS_URL: 'https://h.example/d' };
+  const passing = [
+    () => new Response('', { status: 429 }), () => new Response('', { status: 503 }), () => new Response('{"answers":'),
+    () => { throw new DOMException('t', 'TimeoutError'); }, () => { throw new TypeError('fetch failed'); },
+  ];
+  for (const fail of passing) {
+    const { at, fetchImpl } = inTurn(fail, ok);
+    assert.deepEqual(await createDecider(env, fetchImpl).decide(request), expected);
+    assert.equal(at.length, 2);
+  }
+  const twice = inTurn(() => new Response('', { status: 429 }));
+  assert.equal(await createDecider(env, twice.fetchImpl).decide(request), null);
+  assert.equal(twice.at.length, 2);
+  const wrong = inTurn(() => new Response('', { status: 400 }), ok);
+  assert.equal(await createDecider(env, wrong.fetchImpl).decide(request), null);
+  assert.equal(wrong.at.length, 1);
+});
+
+test('the wait before the second try is the one the endpoint asks for, up to a few seconds', async () => {
+  const env = { DECISIONS_URL: 'https://h.example/d' };
+  const { at, fetchImpl } = inTurn(() => new Response('', { status: 429, headers: { 'retry-after': '1' } }), ok);
+  await createDecider(env, fetchImpl).decide(request);
+  assert.ok(at[1] - at[0] >= 990 && at[1] - at[0] < 2500, String(at[1] - at[0]));
+  const long = inTurn(() => new Response('', { status: 429, headers: { 'retry-after': '3600' } }), ok);
+  await createDecider(env, long.fetchImpl).decide(request);
+  assert.ok(long.at[1] - long.at[0] < 6000, String(long.at[1] - long.at[0]));
+});
+
+test('says whether a model is set, at either endpoint', () => {
+  assert.equal(createDecider({}).configured, false);
+  assert.equal(createDecider({ DECISIONS_URL: 'https://h.example/d' }).configured, true);
+  assert.equal(createDecider({ FALLBACK_LLM_URL: 'https://h.example/c' }).configured, true);
+});
+
 test('500, timeout and invalid JSON give null', async () => {
   const env = { DECISIONS_URL: 'https://h.example/d' };
   assert.equal(await createDecider(env, reply({}, 500)).decide(request), null);
@@ -118,13 +161,13 @@ function twoEndpoints({ decisions = good, chat = () => null }) {
     const body = JSON.parse(init.body);
     if (url === D_URL) {
       calls.push({ to: 'decisions', keys: Object.keys(body.questions) });
-      return new Response(JSON.stringify(decisions ?? {}), { status: decisions ? 200 : 500 });
+      return new Response(JSON.stringify(decisions ?? {}), { status: decisions ? 200 : 400 });
     }
     const text = typeof body.messages[0].content === 'string' ? body.messages[0].content : body.messages[0].content[0].text;
     const keys = [...text.matchAll(/Question "(\w+)"/g)].map((m) => m[1]);
     calls.push({ to: 'chat', model: body.model, keys, text });
     const content = chat(body.model, keys);
-    return new Response(JSON.stringify(content ? { choices: [{ message: { content: JSON.stringify(content) } }] } : {}), { status: content ? 200 : 500 });
+    return new Response(JSON.stringify(content ? { choices: [{ message: { content: JSON.stringify(content) } }] } : {}), { status: content ? 200 : 400 });
   };
   return { calls, fetchImpl };
 }

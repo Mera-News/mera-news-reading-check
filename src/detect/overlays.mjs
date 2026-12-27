@@ -6,8 +6,13 @@ import { classifyButtonTextRegex, hasHeuristicPatterns } from '@duckduckgo/autoc
 const SCAN = readFileSync(new URL('../inpage/overlays.js', import.meta.url), 'utf8');
 const COLS = 8;
 const ROWS = 16;
+// How long a frame that stands in a layer gets to say what is in it.
+const FRAME_MS = 1000;
 
-const scan = (frame, arg) => frame.evaluate(`(${SCAN})(${JSON.stringify(arg)})`);
+// Google's card on how a visitor's data is used, and the one on their choice that takes its place, which it
+// shows where the law asks for them. The names of their icons come first, in every language.
+const DATA_CARD = /^(verified_user\s+gpp_maybe|verified_user\b.*\bIAB TCF|how your data is used)\b/i;
+const scan = (frame, arg) => frame.evaluate(`(${SCAN})(${JSON.stringify({ ...arg, card: DATA_CARD.source })})`);
 
 async function gridOver(frame, cols, rows) {
   const { w, h } = await frame.evaluate(() => ({ w: innerWidth, h: innerHeight }));
@@ -80,6 +85,7 @@ export async function findBlocker(page, article) {
   }
 
   const consent = (await Promise.all(parts.map(consentIn))).find(Boolean);
+  const text = parts.map((p) => p.text).filter(Boolean).join(' ').slice(0, 500);
   // One control marked or named as a close. With none, one drawing in the corner of the box.
   const closer = closers.length ? closers : corners;
   const rule_button = consent?.reject ?? (closer.length === 1 ? closer[0] : null);
@@ -90,7 +96,9 @@ export async function findBlocker(page, article) {
     locked: main.locked,
     // Top edge of the boxes in the page itself, in its viewport. Null when they are all in frames.
     top: main.top,
-    text: parts.map((p) => p.text).filter(Boolean).join(' ').slice(0, 500),
+    text,
+    // One of the page's ads, that says nothing of cookies or consent.
+    ad: main.ad && !saysConsent(text),
     frame: !main.text && parts.length > 1 ? 'iframe' : 'top',
     // A platform seen with none of its controls in this box may be a different box: leave it to the model.
     rule_kind: consent && (consent.reject !== null || consent.accept !== null) ? 'consent' : null,
@@ -112,93 +120,139 @@ export async function findLayers(page, article, blocked) {
   if (!seen) return { covered: 0, floating: 0, over: 0, layers: [] };
   const { hits, layers } = seen;
 
-  // What a frame in a layer says, and whether it can be closed from there.
-  for (const frame of layers.some((l) => l.kind === 'box' && l.framed) ? page.frames() : []) {
-    if (frame.parentFrame() !== top) continue;
-    await (async () => {
+  // What a frame in a layer says, and whether it can be closed from there. A frame that does not answer
+  // in time, or holds another one, leaves the second unknown.
+  const closes = new Map();
+  const framed = layers.filter((l) => l.framed && l.kind !== 'button');
+  await Promise.all((framed.length ? page.frames() : []).filter((f) => f.parentFrame() === top).map(async (frame) => {
+    let layer;
+    const answer = async () => {
       const el = await frame.frameElement();
       const id = await el.evaluate((n) => {
         const { ids } = window[Symbol.for('reading-check.layers')];
         for (; n; n = n.parentElement ?? n.getRootNode().host) if (ids.has(n)) return ids.get(n);
         return null;
       });
-      const layer = layers.find((l) => l.id === id && l.kind === 'box');
-      const box = layer && (await el.boundingBox());
-      if (!box) return;
-      const part = await scan(frame, { points: [[box.width / 2, box.height / 2]], article: null, whole: true });
-      layer.text = `${layer.text} ${part.text}`.trim().slice(0, 500);
-      layer.labels.push(...part.buttons.map((b) => b.label));
-      layer.close ||= part.buttons.some((b) => b.close);
-    })().catch(() => {});
+      const box = framed.some((l) => l.id === id) && (await el.boundingBox());
+      if (!box) return null;
+      layer = framed.find((l) => l.id === id);
+      return scan(frame, { points: [[box.width / 2, box.height / 2]], article: null, whole: true });
+    };
+    const part = await Promise.race([answer().catch(() => null), new Promise((resolve) => { setTimeout(resolve, FRAME_MS, null); })]);
+    if (!layer) return;
+    if (!closes.has(layer)) closes.set(layer, []);
+    closes.get(layer).push(part?.buttons.some((b) => b.close) || (part && !part.inFrame[0] ? false : null));
+    if (!part) return;
+    layer.text = `${layer.text} ${part.text}`.trim().slice(0, 500);
+    layer.labels.push(...part.buttons.map((b) => b.label));
+  }));
+  for (const l of framed) {
+    const found = closes.get(l) ?? [null];
+    l.close = l.close || found.includes(true) || (found.includes(null) ? null : false);
   }
-  // A notice that offers a refusal is a consent notice the rubric leaves alone.
-  // shortcut: told by the words of the notice and of its buttons in the languages autoconsent knows; in another language it is a box like any other.
-  for (const l of layers) {
-    if (l.kind === 'box' && hasHeuristicPatterns(l.text, 'popup') && l.labels.some((t) => classifyButtonTextRegex(t) === 'reject')) l.kind = 'consent';
-  }
+  for (const l of layers) if (['box', 'bar'].includes(l.kind) && isConsentNotice(l)) l.kind = 'consent';
   // The share of the screen under any of them, each point counted once.
   const under = (...kinds) => hits.filter((i) => i >= 0 && !kinds.includes(layers[i].kind)).length / points.length;
-  // The site's own bars cost nothing by themselves, but what else floats leaves the reader what they leave.
-  const more = layers.some((l) => l.kind === 'box' || (l.kind === 'ad' && l.share >= 0.02));
   return {
     covered: under(),
-    floating: under('overlay', 'consent', ...(more ? [] : ['bar'])),
     over: under('bar', 'ad'),
     layers: layers.map(({ labels, framed, ...l }) => l),
   };
 }
 
-// The page's own ids of a recorded layer. Kept out of the result: they mean nothing after the visit.
-const idsOf = new WeakMap();
-// Per visit, the ads that covered the article alone: page id -> the share they had.
-const bigAds = new WeakMap();
+// The refusals that published consent tools print on their button in the languages autoconsent has no word
+// or only one for (klaro 0.7, tarteaucitron 1.40, @c15t/translations 3.2, Complianz, and the labels in
+// autoconsent's own rules): Indonesian, Slovak, Czech, Greek, Chinese, Korean, Arabic, Hindi, Bengali,
+// Hungarian, Romanian, Vietnamese and Turkish. Read with the accents of the Latin and Greek letters taken off.
+const REFUSAL = /\btolak\b|\bodmietnut|\bodmitnout|\bzamitnout|\bneprijima[mt]|απορριψ|απορριπτω|δεν αποδεχομαι|拒[绝絕]|거부|رفض|अस्वीकार|প্রত্যাখ্যান|elutasit|\bresping|\brefuz[ai]|\bnu accept|\btu choi\b|reddet/;
+const COOKIES = /cookie|cerez|\bsuti|μπισκοτ|쿠키|ملفات تعريف الارتباط|कुकी|কুকি/;
+const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase();
+const saysConsent = (text) => hasHeuristicPatterns(text, 'popup') || COOKIES.test(plain(text));
 
-// Adds one look to a visit's record. A layer is one when it is the same element, or when it says the
-// same as one that is gone, or stands in the same place as another: a page that draws its box again,
-// or shows notices one after another in one place, has one layer there.
-export function recordLook(record, step, { covered, floating, layers }, at_ms = null) {
-  record.looks.push({ step, at_ms, covered, floating });
-  const big = bigAds.get(record) ?? new Map();
-  bigAds.set(record, big);
-  const up = new Set(layers.map((l) => l.id));
-  const rank = ['button', 'bar', 'box', 'consent', 'ad'];
-  // In one place: what the two share is three quarters of what they take together.
-  const near = (a, b) => {
-    const area = (r) => Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
-    const both = area({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) });
-    return both > 0.75 * (area(a) + area(b) - both);
-  };
-  for (const { id, kind, share, box, close, text, ad } of layers) {
+// A notice that offers a refusal is a consent notice the rubric leaves alone.
+// shortcut: told by its words and those of its buttons, in the languages of autoconsent and of the list above; in another language it is a box like any other.
+function isConsentNotice({ text, labels }) {
+  if (DATA_CARD.test(text)) return true;
+  if (labels.some((t) => t.length <= 40 && REFUSAL.test(plain(t)))) return saysConsent(text);
+  return hasHeuristicPatterns(text, 'popup') && labels.some((t) => classifyButtonTextRegex(t) === 'reject');
+}
+
+const RANK = ['button', 'bar', 'box', 'consent', 'ad'];
+const higher = (a, b) => (RANK.indexOf(b) > RANK.indexOf(a) ? b : a);
+// An ad that loads late, and a bar that turns out to be something to close, are what they became.
+// A bar half off the screen, on a page that has moved sideways, is still the bar.
+const became = (was, kind, close) => (!close && [kind, was].sort().join() === 'bar,box' ? 'bar' : higher(was, kind));
+
+// The part of the screen the rubric counts at one look. No two layers share a point of it.
+// The site's own bars cost nothing by themselves, but what else floats leaves the reader what they leave.
+function floatingShare(layers) {
+  const more = layers.some((l) => l.kind === 'box' || (l.kind === 'ad' && l.share >= 0.02));
+  const free = ['overlay', 'consent', ...(more ? [] : ['bar'])];
+  return layers.reduce((sum, l) => (free.includes(l.kind) ? sum : sum + l.share), 0);
+}
+
+const area = (r) => Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
+// In one place: what the two share is three quarters of what they take together.
+const near = (a, b) => {
+  const both = area({ left: Math.max(a.left, b.left), right: Math.min(a.right, b.right), top: Math.max(a.top, b.top), bottom: Math.min(a.bottom, b.bottom) });
+  return both > 0.75 * (area(a) + area(b) - both);
+};
+const sameEdge = (a, b) => (Math.abs(a.top - b.top) <= 8 || Math.abs(a.bottom - b.bottom) <= 8) && Math.min(a.right, b.right) > Math.max(a.left, b.left);
+
+// Adds one look to a visit's record, and returns it. A layer is one when it is the same element, or when
+// it says the same as one that is gone, or stands in the same place as another: a page that draws its box
+// again, or shows notices one after another in one place, has one layer there. An ad slot that fills again
+// at another height is one ad. What a layer turns out to be later, it was in the looks before that too.
+export function recordLook(record, step, { covered, layers }, at_ms = null) {
+  const look = { step, at_ms, covered, floating: 0, layers: layers.map(({ id, kind, share, box, close, ad }) => ({ id, kind, share, box, close, ad })) };
+  record.looks.push(look);
+  const seen = (ids) => record.looks.flatMap((k) => k.layers).filter((e) => ids.includes(e.id));
+  const together = (a, b) => record.looks.some((k) => [a, b].every((ids) => k.layers.some((e) => ids.includes(e.id))));
+  // A strip that comes up where a consent notice was is no notice, unless nothing told what stood there.
+  const alike = (a, b) => (a.kind === 'consent') === (b.kind === 'consent') || !a.text || !b.text;
+  const onePlace = (a, b) => (near(a.box, b.box) && alike(a, b)) || (a.kind === 'ad' && b.kind === 'ad' && sameEdge(a.box, b.box) && !together(a.ids, b.ids));
+  for (const { id, kind, share, box, close, text, alone } of layers) {
+    const now = { ids: [id], kind, box, text };
+    let old = record.layers.find((l) => l.ids.includes(id))
+      ?? record.layers.find((l) => (kind !== 'overlay' && onePlace(l, now)) || (text && l.text.slice(0, 80) === text.slice(0, 80) && !together(l.ids, now.ids)));
     if (kind === 'overlay') {
-      if (ad) big.set(id, share);
+      // A box that covers the article alone is charged for that, and not again for having been smaller first.
+      if (alone && old && !old.shrunk_from) {
+        for (const e of seen(old.ids)) e.kind = 'overlay';
+        record.layers.splice(record.layers.indexOf(old), 1);
+      }
       continue;
     }
-    let old = record.layers.find((l) => idsOf.get(l).has(id))
-      ?? record.layers.find((l) => near(l.box, box) || (text && l.text.slice(0, 80) === text.slice(0, 80) && ![...idsOf.get(l)].some((i) => up.has(i))));
+    const same = old?.ids.includes(id);
     if (!old) {
-      old = { first_seen: step, kind, share, box, close, text: text.slice(0, 200) };
-      idsOf.set(old, new Set());
+      old = { first_seen: step, ids: [], kind, share, box, close, text: '' };
       record.layers.push(old);
     }
-    const same = idsOf.get(old).has(id);
-    idsOf.get(old).add(id);
-    old.close ||= close;
+    if (!same) old.ids.push(id);
+    old.close = old.close || close || (old.close === null || close === null ? null : false);
     // An ad that covered the article alone and is still there, smaller, after its close mark was tapped.
     // One folded away to a tab the size of a button is closed.
-    if (kind !== 'button' && share >= 0.02 && big.get(id) > share * 1.2) old.shrunk_from = big.get(id);
+    const tapped = record.looks.filter((k) => record.taps.some((t) => t.purpose === 'dismiss' && t.step === k.step));
+    const big = tapped.flatMap((k) => k.layers).findLast((e) => e.id === id && e.kind === 'overlay' && e.ad && e.share > 0.25);
+    if (kind !== 'button' && share >= 0.02 && big?.share > share * 1.2) old.shrunk_from = big.share;
     if (share > old.share) Object.assign(old, { share, box });
-    // An ad that loads late, and a bar that turns out to be something to close, are what they became.
-    // A bar half off the screen, on a page that has moved sideways, is still the bar.
-    if (same && !old.close && [kind, old.kind].sort().join() === 'bar,box') old.kind = 'bar';
-    else if (rank.indexOf(kind) > rank.indexOf(old.kind)) Object.assign(old, { kind, text: text.slice(0, 200) });
+    const settled = same ? became(old.kind, kind, old.close) : higher(old.kind, kind);
+    if (!old.text || (settled !== old.kind && settled === kind)) old.text = text.slice(0, 200);
+    old.kind = settled;
+    const mine = seen([id]).filter((e) => e.kind !== 'overlay');
+    const own = became(mine[0].kind, kind, old.close);
+    for (const e of mine) e.kind = own;
+    if (settled === 'consent') for (const e of seen(old.ids)) if (e.kind !== 'overlay') e.kind = 'consent';
     // One that slid into the place of another.
-    const twin = record.layers.find((l) => l !== old && near(l.box, old.box));
+    const twin = record.layers.find((l) => l !== old && onePlace(l, old));
     if (!twin) continue;
-    for (const i of idsOf.get(old)) idsOf.get(twin).add(i);
+    twin.ids.push(...old.ids);
     twin.close ||= old.close;
-    if (rank.indexOf(old.kind) > rank.indexOf(twin.kind)) Object.assign(twin, { kind: old.kind, text: old.text });
+    if (higher(twin.kind, old.kind) !== twin.kind) Object.assign(twin, { kind: old.kind, text: old.text });
     record.layers.splice(record.layers.indexOf(old), 1);
   }
+  for (const k of record.looks) k.floating = floatingShare(k.layers);
+  return look;
 }
 
 export async function tapButton(page, blocker, index) {

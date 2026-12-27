@@ -6,6 +6,9 @@ const TIMEOUT_MS = 15000;
 const CHAT_TIMEOUT_MS = 45000;
 // What a chat answer that comes with no confidence of its own is given.
 const CHAT_CONFIDENCE = 0.6;
+// How long the one second try of a call that failed waits, and the longest wait an endpoint can ask for.
+const RETRY_MS = 500;
+const RETRY_MAX_MS = 5000;
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 
 function isLocalHost(host) {
@@ -53,16 +56,27 @@ function normalise(a, q) {
 // stops rather than go on without one.
 export class KeyRefused extends Error {}
 
-async function post(fetchImpl, url, headers, body, timeout = TIMEOUT_MS) {
-  const res = await fetchImpl(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeout),
-  });
-  if (res.status === 401 || res.status === 402 || res.status === 403) throw new KeyRefused(`${new URL(url).host} answered ${res.status}`);
-  if (!res.ok) return null;
-  return res.json();
+// A failure that may pass (too many calls, the endpoint's own fault, no reply in time, a reply cut short)
+// is tried once more.
+async function post(fetchImpl, url, headers, body, timeout = TIMEOUT_MS, again = true) {
+  let wait = RETRY_MS;
+  try {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
+    });
+    if (res.status === 401 || res.status === 402 || res.status === 403) throw new KeyRefused(`${new URL(url).host} answered ${res.status}`);
+    if (res.ok) return await res.json();
+    if (res.status !== 429 && res.status < 500) return null;
+    wait = Math.min(RETRY_MAX_MS, Number(res.headers.get('retry-after')) * 1000 || RETRY_MS);
+  } catch (error) {
+    if (error instanceof KeyRefused || !again) throw error;
+  }
+  if (!again) return null;
+  await new Promise((resolve) => setTimeout(resolve, wait));
+  return post(fetchImpl, url, headers, body, timeout, false);
 }
 
 const orNull = (answers) => (Object.keys(answers).length ? answers : null);
@@ -207,5 +221,5 @@ export function createDecider(env = process.env, fetchImpl = fetch) {
     }
   }
 
-  return { backend, model, decide, fallback, chatKeys, chatModel };
+  return { backend, model, configured: backend !== 'none' || Boolean(env.FALLBACK_LLM_URL), decide, fallback, chatKeys, chatModel };
 }

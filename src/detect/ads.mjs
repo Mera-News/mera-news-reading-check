@@ -31,7 +31,7 @@ export async function watchAds(page, { listPath = LIST } = {}) {
     }
   });
 
-  async function measure(article, viewport) {
+  async function measure(article, viewport, sticky = true) {
     const { hostname, domain } = Request.fromRawDetails({ url: page.url() });
     const tokens = await page.evaluate(() => window.__readingCheckAds.tokens());
     const { filters, unhides } = engine.cosmetics.getCosmeticsFilters({
@@ -59,6 +59,7 @@ export async function watchAds(page, { listPath = LIST } = {}) {
         frames: handles,
         article: article && { selector: article.selector, box: article.box },
         viewport,
+        sticky,
       });
     } finally {
       await Promise.all(handles.map((h) => h.dispose().catch(() => {})));
@@ -66,8 +67,9 @@ export async function watchAds(page, { listPath = LIST } = {}) {
   }
 
   return {
-    async boxes(article) {
-      const { boxes } = await measure(article);
+    // `sticky`: false for a look that is not to count for sticky_max_share.
+    async boxes(article, sticky = true) {
+      const { boxes } = await measure(article, undefined, sticky);
       return boxes.map(({ top, bottom, left, right }) => ({ top, bottom, left, right }));
     },
 

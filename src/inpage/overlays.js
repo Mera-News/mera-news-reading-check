@@ -2,7 +2,7 @@
 // points: [x, y] pairs in this frame's viewport. whole: the frame itself is the overlay.
 // layers: the answer is every layer that floats over the page (findLayers), and blocked says that a box
 // that covers the article by itself is up.
-(({ points, article, whole, layers: floating, blocked }) => {
+(({ points, article, whole, layers: floating, blocked, card }) => {
   const body = document.body;
   if (!body) return null;
   const html = document.documentElement;
@@ -141,7 +141,7 @@
   const ICON = /(?<![a-z])(close|dismiss)(?!d|ure)/i;
   const names = (n) => [n.id, n.getAttribute('class'), n.getAttribute('alt'), n.getAttribute('src')?.split(/[/?#]/).findLast((p) => /\.\w+$/.test(p)), n.getAttribute('href')?.split('#')[1]]
     .join(' ').replace(/([a-z])([A-Z])/g, '$1 $2');
-  const iconClose = (el) => ICON.test(names(el)) || [...el.querySelectorAll('svg,use,img,i,span')].some((n) => ICON.test(names(n)));
+  const iconClose = (el) => ICON.test(names(el)) || [...el.querySelectorAll('svg,use,img,i,span')].some((n) => ICON.test(names(n)) && shown(n));
   // An empty sheet of a control's own size that shows a pointer takes the touch for the control under it.
   const veils = (top, r) => {
     const t = top.getBoundingClientRect();
@@ -289,15 +289,18 @@
         el, id: known.ids.get(el), kind: null, share: mine.length / points.length,
         box: { top: Math.max(0, Math.round(r.top)), bottom: Math.min(vh, Math.round(r.bottom)), left: Math.max(0, Math.round(r.left)), right: Math.min(vw, Math.round(r.right)) },
         ad: ads.some((a) => a.contains(el)) || mine.filter((p) => inner.some((a) => within(p, a))).length * 2 > mine.length,
-        close: buttons.some((b) => b.close), controls: buttons.length, labels: buttons.map((b) => b.label),
+        // Google's sticky ad folds away by a grip in a closed shadow tree.
+        close: buttons.some((b) => b.close) || !!(el.closest('ins[data-anchor-status]') ?? el).querySelector('.grippy-host'), controls: buttons.length, labels: buttons.map((b) => b.label),
         text: [clean(el.innerText), ...texts].filter(Boolean).join(' ').slice(0, 500), framed: !!el.querySelector('iframe') || el.matches('iframe'),
       };
     });
     // The box that covers the article by itself, and what stands on it, are charged as an overlay.
+    // One that came up since the last look for a blocker is met as one the next time.
     const middle = blocked && locked ? layerAt(vw / 2, vh / 2) : null;
     const big = layers.filter((l) => l.share > (blocked ? 0.25 : 0.3) || (middle && holds(l.el, middle)));
     for (const l of layers) {
       const over = big.length ? points.filter(([x, y], i) => at[i] === l.el && document.elementsFromPoint(x, y).some((n) => big.some((b) => b.el.contains(n)))) : [];
+      l.alone = !!blocked && big.includes(l);
       if (big.includes(l) || over.length > l.share * points.length * 0.5) l.kind = 'overlay';
     }
     // The site's own header is the bar at the top edge, in one part or more, and its navigation one bar
@@ -314,7 +317,8 @@
       if (wide && box.top <= edge + 2) {
         edge = Math.max(edge, box.bottom);
         // A header can hold a close mark, of its menu or search. It is told from a notice by its link to the front page.
-        const home = [...l.el.querySelectorAll('a[href]')].some((a) => a.origin === location.origin && a.pathname === '/');
+        // The front page of one language counts as one: /en/, /pt-br.
+        const home = [...l.el.querySelectorAll('a[href]')].some((a) => a.origin === location.origin && /^\/([a-z]{2}([-_][a-z]{2,4})?\/?)?$/i.test(a.pathname));
         if (!l.ad && (!l.close || home) && head + high <= vh * 0.25) {
           l.kind = 'bar';
           head += high;
@@ -350,8 +354,10 @@
   const controlsOf = (o) => (o.matches(CONTROL) ? [o] : [...o.querySelectorAll(CONTROL)]);
   const said = (n) => clean(n.matches('input') ? n.value : n.innerText) || clean(n.getAttribute('aria-label')) || clean(n.getAttribute('title'));
   const row = (o) => controlsOf(o).some(said) && words(o) <= controlsOf(o).reduce((n, c) => n + clean(c.innerText).length, 0);
-  const main = [...big, ...onBig].reduce((a, o) => (a && words(a) >= words(o) ? a : o), null);
-  const aside = big.length ? onBig.filter((o) => o !== main && o.getBoundingClientRect().height <= vh * 0.25 && !row(o)) : [];
+  // Google's data card is never the big box, nor part of it: it stands on whatever is there.
+  const isCard = (o) => new RegExp(card, 'i').test(clean(o.innerText));
+  const main = [...big, ...onBig].filter((o) => !isCard(o)).reduce((a, o) => (a && words(a) >= words(o) ? a : o), null);
+  const aside = big.length ? onBig.filter((o) => o !== main && (isCard(o) || (o.getBoundingClientRect().height <= vh * 0.25 && !row(o)))) : [];
   // The big box's words come first in the text: what is read first is read last here.
   const used = big.length ? [...onBig.filter((o) => !aside.includes(o)), ...big] : outer;
   for (const root of [...used]) {
@@ -379,6 +385,10 @@
     });
   }
 
+  // An ad of the page as inpage/ads.js last found them, or a box most of which is one.
+  const size = (n) => { const r = n.getBoundingClientRect(); return r.width * r.height; };
+  const isAd = (o) => (window[Symbol.for('reading-check.ads')] ?? []).some((a) => a.contains(o) || (o.contains(a) && size(a) * 2 > size(o)));
+
   // Kept so a later call in this frame can match an element to its button index.
   window[Symbol.for('reading-check.buttons')] = elements;
 
@@ -392,6 +402,7 @@
     inFrame: hits.map((h) => !!h.el && /^I?FRAME$/.test(h.el.tagName)),
     centre,
     locked,
+    ad: big.length > 0 && big.every(isAd),
     text: texts.filter(Boolean).join(' ').slice(0, 500),
     buttons,
   };

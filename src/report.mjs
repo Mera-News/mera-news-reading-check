@@ -15,7 +15,7 @@ const WHY = {
   timeout: 'The visit ran out of time before this could be measured.',
 };
 
-const LAYERS = { bar: 'The site\'s own bar', ad: 'Floating ad', consent: 'Consent notice with a refusal', button: 'Floating button', box: 'Floating box' };
+const LAYERS = { bar: 'The site\'s own bar', ad: 'Floating ad', consent: 'Consent notice', button: 'Floating button', box: 'Floating box' };
 
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const pct = (x) => (typeof x === 'number' ? `${Math.round(x * 100)}%` : 'unknown');

@@ -21,13 +21,13 @@ const menuHeader = fixed('top:0;left:0;right:0;height:60px', `<a href="/">The Br
 const nav = fixed('bottom:0;left:0;right:0;height:60px', links, 'class="tabs"');
 const stickyAd = fixed('bottom:0;left:46px;width:320px;height:50px', 'Buy a house', 'class="ad-slot"');
 // The wrapper is as big as the screen and draws nothing: only what is in it covers the page.
-const data = `<div style="position:fixed;inset:0;pointer-events:auto;z-index:9;height:0"><div style="position:absolute;top:420px;left:75px;width:290px;height:195px;background:#fff"><p>How your data is used</p><a href="/privacy">Settings</a>${X}</div></div>`;
+const letter = `<div style="position:fixed;inset:0;pointer-events:auto;z-index:9;height:0"><div style="position:absolute;top:420px;left:75px;width:290px;height:195px;background:#fff"><p>Get our evening letter</p><a href="/letter">Sign up</a>${X}</div></div>`;
 const subscribe = fixed('bottom:140px;left:16px;width:380px;height:52px', `Subscription offer ${X}`);
 const toast = fixed('bottom:70px;left:46px;width:320px;height:60px', `Follow this story ${X}`);
 const video = fixed('bottom:0;left:0;right:0;height:60px', `Watch our video ${X}`);
 
 const routes = {
-  'https://stack.test/story': articlePage({ before: header, body: paragraphs(14), after: nav + toast + later(3000, data) + later(5000, subscribe) + later(8000, video) }),
+  'https://stack.test/story': articlePage({ before: header, body: paragraphs(14), after: nav + toast + later(3000, letter) + later(5000, subscribe) + later(8000, video) }),
   'https://framed.test/story': articlePage({
     after: '<iframe src="https://frame.test/offer" style="position:fixed;top:100px;left:0;width:412px;height:150px;border:0"></iframe><iframe src="https://frame.test/offer" style="position:fixed;top:400px;left:0;width:412px;height:150px;border:0"></iframe>',
   }),
@@ -75,6 +75,54 @@ const routes = {
   'https://one-big.test/story': articlePage({
     after: '<div id="m" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9"><div style="margin:120px 24px;background:#fff;padding:16px"><button onclick="window.m.remove()">×</button><p>Join our newsletter</p><button>Subscribe</button></div></div>',
   }),
+  // It comes up in two sizes: a quarter of the screen first, then most of it.
+  'https://grows.test/story': articlePage({
+    before: header,
+    after: `${fixed('bottom:0;left:0;right:0;height:235px', `<p>Join our newsletter</p>${X}`, 'id="g"')}<script>setTimeout(() => { window.g.style.height = '630px'; }, 4000)</script>`,
+  }),
+  // A thin cookie bar with three buttons looks like a navigation bar.
+  'https://slim-notice.test/story': articlePage({
+    before: header.replace('60px', '200px'),
+    after: fixed('bottom:0;left:0;right:0;height:70px', 'We use cookies to improve this site. <button>Accept all</button> <button>Reject all</button> <button>Settings</button>') + toast.replace('bottom:70px', 'bottom:80px'),
+  }),
+  // The words and buttons of the notice come from a script, after the first look.
+  'https://late-notice.test/story': articlePage({
+    before: header,
+    after: `${fixed('bottom:0;left:0;right:0;height:225px', '', 'id="late"')}<script>setTimeout(() => { window.late.innerHTML = '<p>We use cookies to improve this site.</p><button>Accept all cookies</button><button>Reject all</button>'; }, 4000)</script>`,
+  }),
+  // Google's card on how a visitor's data is used. Its icons are words to a machine.
+  'https://data-card.test/story': articlePage({
+    before: header,
+    after: toast + fixed('top:367px;left:10px;width:351px;height:193px', `<i>verified_user</i> <i>gpp_maybe</i> <h2>Ako sa používajú vaše údaje</h2> <a href="/more">Viac</a> ${X}`),
+  }),
+  // The card that takes its place once the reader has chosen.
+  'https://settings-card.test/story': articlePage({
+    before: header,
+    after: toast + fixed('top:511px;left:10px;width:351px;height:73px', `<i>verified_user</i> <b>Nastavenia súkromia</b> Spravuje Google. Complies with IAB TCF. CMP ID: 300 ${X}`),
+  }),
+  // The same card, standing on an ad over half of the screen. What the ad shows is a picture: it says nothing.
+  'https://card-on-ad.test/story': articlePage({
+    after: `<div id="ad" class="ad-slot" style="position:fixed;top:0;left:0;right:0;height:440px;background:#dde;z-index:8"><button onclick="window.ad.remove()">×</button> <button>K</button></div>`
+      + fixed('top:300px;left:10px;width:351px;height:193px', `<i>verified_user</i> <i>gpp_maybe</i> <h2>How your data is used</h2> <a href="/more">privacy settings</a> ${X}`),
+  }),
+  // A menu whose close mark is hidden until it is opened, and a logo that leads to the front page of one language.
+  'https://hidden-icon.test/story': articlePage({
+    before: fixed('top:0;left:0;right:0;height:120px', '<button style="width:40px;height:40px"><svg width="20" height="20"><circle r="9" cx="10" cy="10"></circle></svg><i class="icon-close" style="display:none"></i></button> <a href="/news">News</a>'),
+    after: toast,
+  }),
+  'https://home-en.test/story': articlePage({
+    before: fixed('top:0;left:0;right:0;height:120px', '<a href="/en/"><b>The Bridge</b></a> <button class="menu-close" style="width:40px;height:40px"></button>'),
+    after: toast,
+  }),
+  // A tall sticky ad column that is on screen only while the reader is halfway down.
+  'https://midway-ad.test/story': articlePage({
+    body: `${paragraphs(6)}<div style="height:1500px"><div class="ad-slot" style="position:sticky;top:0;height:650px;background:#dde">Buy a house</div></div>${paragraphs(10)}`,
+  }),
+  'https://ad-frame.test/story': articlePage({
+    after: fixed('bottom:0;left:0;right:0;height:100px', '<iframe src="https://frame.test/offer" style="width:300px;height:90px;border:0"></iframe>', 'class="ad-slot"')
+      + fixed('top:0;left:0;right:0;height:100px', '<iframe src="https://frame.test/nested" style="width:300px;height:90px;border:0"></iframe>', 'class="ad-slot"'),
+  }),
+  'https://frame.test/nested': '<!doctype html><body style="margin:0"><iframe src="https://frame.test/offer" style="width:300px;height:90px;border:0"></iframe></body>',
 };
 
 const decider = { backend: 'none', model: null, decide: async () => null, fallback: async () => null };
@@ -86,9 +134,9 @@ before(async () => {
 });
 after(() => web?.browser.close());
 
-async function check(host) {
+async function check(host, judge = decider) {
   const site = { id: host, urls: [`https://${host}/story`] };
-  const result = await checkSite({ browser: web.browser, site, agent, decider, options: { outDir, fetchText: web.fetchText } });
+  const result = await checkSite({ browser: web.browser, site, agent, decider: judge, options: { outDir, fetchText: web.fetchText } });
   const { scores, lead } = score(result);
   const [visit] = result.visits;
   assert.equal(visit.outcome, 'read');
@@ -104,7 +152,7 @@ describe('layers that float over the article together', { concurrency: 3 }, () =
     assert.deepEqual(kinds, ['bar', 'box', 'box', 'box', 'box']);
     const last = visit.looks.at(-1);
     assert.equal(last.step, 'linger');
-    // data 16.4%, subscription 5.7%, toast 5.6%, video 7.2% and the header 7.2%.
+    // letter 16.4%, subscription 5.7%, toast 5.6%, video 7.2% and the header 7.2%.
     assert.ok(Math.abs(last.floating - 0.42) < 0.03, String(last.floating));
     assert.equal(last.covered, last.floating);
     assert.ok(lead.first_screen.overlay > 0.2, String(lead.first_screen.overlay));
@@ -194,5 +242,50 @@ describe('layers that float over the article together', { concurrency: 3 }, () =
     assert.equal(visit.blockers.length, 1);
     assert.deepEqual(popups, { score: 65, deductions: ['overlay_at_load'] });
     assert.deepEqual(visit.layers, []);
+    // It is in the record all the same, with where it stood and its way out.
+    const [big] = visit.looks[0].layers;
+    assert.equal(big.kind, 'overlay');
+    assert.equal(big.close, true);
+    assert.ok(big.share > 0.9 && big.box.bottom === 839, JSON.stringify(big));
+  });
+
+  it('charges a box that starts small and grows once', async () => {
+    const { visit, popups } = await check('grows.test');
+    assert.ok(visit.looks[0].layers.some((l) => l.share > 0.2 && l.share < 0.3), JSON.stringify(visit.looks[0]));
+    assert.deepEqual(popups, { score: 65, deductions: ['overlay_at_load'] });
+    assert.deepEqual(visit.layers.map((l) => l.kind), ['bar']);
+  });
+
+  it('knows a cookie notice in a thin bar, in one whose words come late, and on Google\'s data card', async () => {
+    for (const [host, wanted] of [['slim-notice.test', ['bar', 'box', 'consent']], ['late-notice.test', ['bar', 'consent']], ['data-card.test', ['bar', 'box', 'consent']], ['settings-card.test', ['bar', 'box', 'consent']]]) {
+      const { popups, kinds } = await check(host);
+      assert.deepEqual(kinds, wanted, host);
+      assert.deepEqual(popups, { score: 100, deductions: [] }, host);
+    }
+  });
+
+  it('never takes an ad for a consent notice because Google\'s data card stands on it', async () => {
+    const choice = (c) => ({ type: 'choice', choice: c, probabilities: { [c]: 0.96 }, confidence: 0.96 });
+    const says = { ...decider, backend: 'local', decide: async ({ questions }) => (questions.kind ? { kind: choice('consent'), has_reject: { type: 'noul', yes: 0.9, confidence: 0.8 }, button: choice('none'), proceed: choice('none') } : null) };
+    const { visit, popups } = await check('card-on-ad.test', says);
+    const [ad] = visit.blockers;
+    assert.deepEqual([ad.kind, ad.kind_by, ad.compliant_consent, ad.taps_to_clear], ['ad', 'rule', false, 1]);
+    assert.ok(!/data is used/.test(ad.text), ad.text);
+    assert.deepEqual(visit.layers.map((l) => l.kind), ['consent']);
+    assert.deepEqual(popups, { score: 65, deductions: ['overlay_at_load'] });
+  });
+
+  it('takes a header with a hidden close mark, or a logo that leads to /en/, for the site\'s own', async () => {
+    for (const host of ['hidden-icon.test', 'home-en.test']) assert.deepEqual((await check(host)).kinds, ['bar', 'box'], host);
+  });
+
+  it('leaves the size of a sticky ad to the looks the Ads criterion takes', async () => {
+    const { visit } = await check('midway-ad.test');
+    assert.equal(visit.ads.sticky_max_share, 0);
+  });
+
+  it('reads the close mark in the frame of an ad, and does not say there is none where it cannot see', async () => {
+    const { visit } = await check('ad-frame.test');
+    assert.deepEqual(visit.layers.map((l) => [l.kind, l.close, l.box.top < 100]).sort((a, b) => a[2] - b[2]), [['ad', true, false], ['ad', null, true]]);
   });
 });

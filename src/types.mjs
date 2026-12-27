@@ -69,6 +69,7 @@
 /**
  * How much of the screen was under what floats over the page, at one moment. Shares are 0 to 1, each point counted once.
  * @typedef {Object} Look
+ * @property {LookLayer[]} layers   Everything that floated, a big box too. Its kind is what it turned out to be.
  * @property {string} step      'arrive_2s' | 'arrive_6s' | 'blocked_N' | 'start' | 'scroll_N' | 'linger'
  * @property {number} at_ms     Time since the page was asked for.
  * @property {number} covered   Everything that floats, the site's own bars and a big box too.
@@ -78,15 +79,28 @@
  */
 
 /**
+ * One layer at one look. The shares of a look's layers add up to what they cover: no two share a point.
+ * @typedef {Object} LookLayer
+ * @property {string} id        The same for the same element through the visit. See Layer.ids.
+ * @property {'bar'|'ad'|'consent'|'button'|'box'|'overlay'} kind   overlay: charged as a Blocker, or standing on one.
+ * @property {number} share
+ * @property {{top: number, bottom: number, left: number, right: number}} box   In the viewport.
+ * @property {boolean|null} close   It has a close control. Null when a frame in it could not be read.
+ * @property {boolean} ad
+ */
+
+/**
  * Something that floats over the page and does not cover the article by itself.
  * @typedef {Object} Layer
  * @property {string} first_seen   The step of the look that first saw it.
+ * @property {string[]} ids        Its elements in the looks: more than one when the page drew it again or put another in its place.
  * @property {'bar'|'ad'|'consent'|'button'|'box'} kind
- *   bar: the site's own header or its one navigation bar. consent: a notice with a refusal.
+ *   bar: the site's own header or its one navigation bar. consent: a notice with a refusal, or
+ *   one of Google's cards on how a visitor's data is used.
  *   button: under 2% of the screen with nothing to close. box: anything else a reader has to close.
  * @property {number} share        Largest share of the screen seen, 0 to 1.
  * @property {{top: number, bottom: number, left: number, right: number}} box   In the viewport, where it was largest.
- * @property {boolean} close       It has a close control.
+ * @property {boolean|null} close  It has a close control. Null when a frame in it could not be read.
  * @property {string} text         Its own text, at most 200 characters.
  * @property {number} [shrunk_from]  Set on an ad that covered more than 30% of the screen and was still there, smaller,
  *                                 after its close mark was tapped: the share it had.
@@ -175,7 +189,8 @@
  *   cleared (`cleared: false`) and the visit is still read.
  * @property {string} [reason]                  For blocked and error. Errors of the walk itself: article_not_found,
  *   page_does_not_scroll, article_out_of_reach, cover_not_identified (the article was covered and
- *   no box was recorded, or only one with no words and no control), timeout (also after one more
+ *   no box was recorded, or only one with no words and no control), model_no_answer (a model is set and
+ *   did not answer, also at a second try), timeout (also after one more
  *   try at full speed). For blocked: load_timeout is a page that did not arrive, slowed or not.
  *   article_end_not_found is no longer given: a page that keeps adding to the article is read to
  *   where the article first ended, with article_end in low_confidence.
@@ -245,7 +260,7 @@
  * @property {{backend: 'hosted'|'local'|'none', model: string|null, fallback_llm: boolean, by_key: Object<string, string|null>}} judged_with
  *   backend and model: the decisions endpoint. fallback_llm: the chat endpoint answered at least once.
  *   by_key: for every question key that was asked, the model that answered it last ('decision' or 'llm' for
- *   an endpoint given no model name), or null when none did.
+ *   an endpoint given no model name), or null when the last time it was asked none did.
  * @property {boolean} rights_reserved          The site reserves text and data mining rights, so no model was used.
  * @property {VisitFacts[]} visits
  * @property {TranslationFacts|null} translation

@@ -51,7 +51,7 @@ A site the tool could not judge shows the reason and no score. A failure of the 
 
 ## A decision model (optional)
 
-Some judgements need reading an overlay or a wall: what kind of box it is, which button closes it, what stopped the reader. Built-in rules make them first. A decision model is asked only when the rules are not certain, and it can only pick from the options it is given. With no model, the report still works and marks those judgements low confidence.
+Some judgements need reading an overlay or a wall: what kind of box it is, which button closes it, what stopped the reader. Built-in rules make them first. A decision model is asked only when the rules are not certain, and it can only pick from the options it is given. With no model, the report still works and marks those judgements low confidence. When a model is set and does not answer, the visit is an error and gets no score.
 
 A hosted decisions API:
 

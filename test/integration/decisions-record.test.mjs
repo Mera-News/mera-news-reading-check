@@ -4,6 +4,8 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createDecider } from '../../src/decide.mjs';
+import { score } from '../../src/score.mjs';
 import { checkSite } from '../../src/walk.mjs';
 import { fileId } from '../../src/ids.mjs';
 import { articlePage, openFakeWeb, SECRET } from './site.mjs';
@@ -21,6 +23,8 @@ const routes = {
   'https://late.test/story': `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your privacy</title></head><body>
     <div style="position:fixed;inset:0;background:#fff;padding:24px"><p>We use cookies to run this site.</p><button onclick="location.href='/article'">Agree</button></div></body></html>`,
   'https://late.test/article': articlePage({ head: '<meta name="tdm-reservation" content="1">' }),
+  'https://plain.test/one': articlePage(),
+  'https://plain.test/two': articlePage(),
   'https://twice.test/story': articlePage({ after: box }),
   'https://twice.test/story2': articlePage({ after: box }),
 };
@@ -106,5 +110,28 @@ describe('a record of what the model was asked', () => {
     assert.equal((await recorded('twice.test')).filter((f) => f.endsWith('.json')).length, 4);
     await check('twice.test');
     assert.equal((await recorded('twice.test')).filter((f) => f.endsWith('.json')).length, 2);
+  });
+
+  it('ends a visit as an error when a model that is set gives no answer, whatever it answered before', async () => {
+    let asked = 0;
+    const endpoint = async (url, init) => {
+      if (++asked > 1) return new Response('', { status: 503 });
+      const { questions } = JSON.parse(init.body);
+      assert.deepEqual(Object.keys(questions), ['level', 'end_unclear']);
+      return new Response(JSON.stringify({ answers: {
+        level: { type: 'choice', choice: 'none', probabilities: Object.fromEntries(Object.keys(questions.level.criteria).map((k) => [k, +(k === 'none')])) },
+        end_unclear: { type: 'score', score: 0, confidence: 0.9 },
+      } }));
+    };
+    const set = createDecider({ DECISIONS_URL: 'https://decisions.test/v1', DECISIONS_MODEL: 'm' }, endpoint);
+    const result = await check('plain.test', { urls: ['https://plain.test/one', 'https://plain.test/two'], decider: set });
+    assert.deepEqual(result.visits.map((v) => [v.outcome, v.reason]), [['read', undefined], ['error', 'model_no_answer']]);
+    assert.deepEqual(result.judged_with.by_key, { level: null, end_unclear: null });
+    const silent = createDecider({ DECISIONS_URL: 'https://decisions.test/v1' }, async () => new Response('', { status: 503 }));
+    const none = await check('plain.test', { urls: ['https://plain.test/one'], decider: silent });
+    assert.deepEqual([none.status, none.reason, score(none).scores], ['error', 'model_no_answer', null]);
+    // With no model set the rules decide, as ever.
+    const rules = await check('plain.test', { urls: ['https://plain.test/one'], decider: createDecider({}) });
+    assert.deepEqual([rules.status, rules.visits[0].outcome], ['rated', 'read']);
   });
 });

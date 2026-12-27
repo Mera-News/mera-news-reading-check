@@ -165,6 +165,8 @@ export async function findBlocker(page, article)
 // not) is one overlay with the sheet: its text and controls are read, and its points count for the sheet.
 // A box that draws a fixed sheet itself (a fixed ::before or ::after) lies over the page where the
 // sheet shows, wherever the box is, and so does an absolute box outside the body.
+// ad: the box is one of the page's ads and says nothing of cookies or consent; a model that calls it a
+// consent notice is not heard. Google's card on how data is used is never read as part of a big box.
 // rule_button is, in order: a known consent platform's one-tap reject; else the one control that
 // a touch reaches and that is a close mark (×), is named close or dismiss, is a textless icon
 // whose id, class, alt or file name says close or dismiss, or is the grip of Google's anchor ad
@@ -173,14 +175,17 @@ export async function findBlocker(page, article)
 
 // Everything that floats over the page right now, however small.
 export async function findLayers(page, article, blocked)
-// -> { covered, floating, over, layers: [{ id, kind, share, box, close, text, ad }] }
+// -> { covered, over, layers: [{ id, kind, share, box, close, text, ad, alone }] }
 //    Call watchAds(...).boxes() first: ads are told by the look it took. blocked: findBlocker's box is up, or one was left standing.
-//    covered, floating: see Look in src/types.mjs. over: everything but the site's own bars and ads.
+//    covered: see Look in src/types.mjs. over: everything but the site's own bars and ads.
 //    Shares are points of a 16 by 64 grid that show something the layer draws: a wrapper that draws
-//    nothing covers nothing. kind 'overlay' is a box that covers the article alone, and what stands on it.
+//    nothing covers nothing. kind 'overlay' is a box that covers the article alone
+//    (`alone`, when findBlocker has met it), and what stands on it.
 //    A layer is an element that is fixed, sticky away from its own place, or modal (absolute only on a
-//    locked page). A frame in one is asked for its words and its close control.
-export function recordLook(visit, step, seen, at_ms)     // adds one look to visit.looks and visit.layers
+//    locked page). A frame in one is asked for its words and its close control, 1 s at most; close is
+//    null when the frame does not answer or only holds another frame.
+export function recordLook(visit, step, seen, at_ms)     // adds one look to visit.looks and visit.layers, and returns it
+//    Also puts the looks before it right: a box that grew into an overlay, words or an ad that came late.
 
 export async function tapButton(page, blocker, index)     // taps it; resolves when the page settles
 ```
@@ -190,7 +195,8 @@ export async function tapButton(page, blocker, index)     // taps it; resolves w
 ```js
 // Attach before the first navigation.
 export async function watchAds(page, { listPath } = {})    // listPath: default lists/easylist.txt
-// -> { boxes(article): Promise<Box[]>, facts(article, viewport): Promise<AdsFacts> }
+// -> { boxes(article, sticky = true): Promise<Box[]>, facts(article, viewport): Promise<AdsFacts> }
+// sticky: false for a look that is not to count for sticky_max_share or docking_video.
 // Box: { top, bottom, left, right } in page coordinates. Call it once per page, not per visit.
 // Uses the filter engine to recognise ad requests and ad elements. It never blocks anything.
 ```
@@ -218,7 +224,9 @@ export async function staticChecks(page, article)
 ```js
 export function createDecider(env = process.env, fetchImpl = fetch)
 // -> { backend: 'hosted'|'local'|'none', model: string|null,
-//      decide(request): Promise<Answers|null>,     // null on any failure or invalid reply
+//      configured: boolean,                        // a model is set, at either endpoint
+//      decide(request): Promise<Answers|null>,     // null on any failure or invalid reply, after one more
+//                                                  // try on a 429, a 5xx, no reply in time or broken JSON
 //      fallback(request): Promise<Answers|null>,   // the chat endpoint, or always null
 //      chatKeys: Set<string>,                      // question keys that go to the chat endpoint first
 //      chatModel(key): string|null }               // the chat model for a key
@@ -337,7 +345,7 @@ which is how the tests point it at synthetic pages. Exit code 1 means a single s
 
 Batch mode writes one `<out>/<id>.json` and one `<out>/<id>/` folder of screenshots per site, and
 never a shared file, so many copies can run side by side on one folder. `collect` reads them.
-Exit code 3 means the proxy was unavailable, or the decisions or chat endpoint refused the key (401 or 403) or had no credit left (402), and the run stopped without recording a result for that site. Every other failure of a model call is no answer, and the rules decide.
+Exit code 3 means the proxy was unavailable, or the decisions or chat endpoint refused the key (401 or 403) or had no credit left (402), and the run stopped without recording a result for that site. Every other failure of a model call is tried once more, after the wait the endpoint asks for (5 s at most). A question that still has no answer ends the visit as `error` with the reason `model_no_answer`. The rules decide alone only when no model is set, or the page reserves its rights.
 
 ## The reader's path (`src/walk.mjs`)
 

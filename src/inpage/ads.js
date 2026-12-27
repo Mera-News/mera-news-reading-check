@@ -100,7 +100,8 @@
         return sound;
       },
 
-      measure({ selectors, frames, article, viewport }) {
+      // `sticky`: whether this look counts for the largest share a sticky ad covered.
+      measure({ selectors, frames, article, viewport, sticky: counts = true }) {
         const matched = new Set();
         for (const selector of selectors) {
           try {
@@ -118,7 +119,7 @@
           .map((el) => {
             const r = el.getBoundingClientRect();
             const sticky = pinned(el);
-            if (sticky) {
+            if (sticky && counts) {
               const w = Math.min(r.right, width) - Math.max(r.left, 0);
               const h = Math.min(r.bottom, height) - Math.max(r.top, 0);
               if (w > 0 && h > 0) stickyMax = Math.max(stickyMax, (w * h) / (width * height));
@@ -147,7 +148,7 @@
         const r = article?.selector && document.querySelector(article.selector)?.getBoundingClientRect();
         const span = r ? { top: r.top + scrollY, bottom: r.bottom + scrollY } : article?.box ?? null;
 
-        watchVideos();
+        if (counts) watchVideos();
         return { boxes, span, declared, filled, stickyMax, docked };
       },
     },

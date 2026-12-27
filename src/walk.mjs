@@ -46,6 +46,8 @@ const MOVED = /navigating and changing the content|interrupted by another naviga
 
 export class ProxyUnavailable extends Error {}
 class TimedOut extends Error {}
+// A model is set and did not answer. What the rules alone make of a page is not what is scored then.
+class NoAnswer extends Error {}
 
 const firstLine = (error) => String(error?.message ?? error).split('\n')[0].slice(0, 200);
 const refused = (status) => [401, 403, 429, 451].includes(status) || status >= 500;
@@ -95,6 +97,7 @@ async function reserve(s) {
 // rights is sent to neither, and nothing of it is recorded. `at`: the visit's number and the
 // step the question belongs to. `by_key` says who answered each key, and `by` who answered a
 // key that got no answer of its own: the decision model when it answered any, else the chat model.
+// With a model set, a question left without an answer ends the visit as an error.
 async function ask(s, request, at) {
   if (s.reserved) return { answers: null, by: 'rule', by_key: {} };
   const { answers, by: by_key, models } = await answer(s.decider, request);
@@ -102,9 +105,10 @@ async function ask(s, request, at) {
   if (who.includes('llm')) s.usedLlm = true;
   const asked = s.result.judged_with.by_key;
   // A model that was given no name is known by the endpoint it answered on.
-  for (const key of Object.keys(request.questions)) asked[key] = key in by_key ? models[key] ?? by_key[key] : asked[key] ?? null;
+  for (const key of Object.keys(request.questions)) asked[key] = key in by_key ? models[key] ?? by_key[key] : null;
   const reply = { answers, by: who.includes('decision') ? 'decision' : who.includes('llm') ? 'llm' : 'rule', by_key, models };
   if (s.recordDir) await record(s, request, reply, at).catch((error) => console.error(`DECISIONS_RECORD: ${firstLine(error)}`));
+  if (s.decider.configured && Object.keys(request.questions).some((key) => !(key in by_key))) throw new NoAnswer('model_no_answer');
   return reply;
 }
 
@@ -241,11 +245,12 @@ async function visit(s, v, index, moved = null) {
 
   // Records everything that floats over the page at this step, and keeps a picture the first time
   // it covers more than the rubric's 30% of the screen.
-  async function look(step, blocked = v.blockers.some((b) => !b.cleared)) {
-    const boxes = await s.ads.boxes(article);
+  // `first`: a look at the first screen, which the sticky ads of the Ads criterion are measured at too.
+  async function look(step, blocked = v.blockers.some((b) => !b.cleared), first = false) {
+    const boxes = await s.ads.boxes(article, first);
     const seen = await findLayers(page, article, blocked);
-    recordLook(v, step, seen, Date.now() - started);
-    if (seen.floating > 0.3) await (v.shots.some((x) => x.step === 'layers') || shot('layers', 'Layers over the article'));
+    const { floating } = recordLook(v, step, seen, Date.now() - started);
+    if (floating > 0.3) await (v.shots.some((x) => x.step === 'layers') || shot('layers', 'Layers over the article'));
     return { ...seen, boxes };
   }
 
@@ -253,7 +258,7 @@ async function visit(s, v, index, moved = null) {
   async function firstScreen(step) {
     article = await locate();
     const blocker = await findBlocker(page, article);
-    const { over, boxes } = await look(step, !!blocker);
+    const { over, boxes } = await look(step, !!blocker, true);
     return screenShare(page, article, boxes, { coverage: Math.max(blocker?.coverage ?? 0, over) });
   }
 
@@ -270,9 +275,11 @@ async function visit(s, v, index, moved = null) {
     read ??= readBlocker(null, found);
     // A box once met as the next screen of a consent notice is one wherever it is met again.
     const layer = s.layers.has(found.text.slice(0, 80)) ? 'consent' : null;
-    const settled = { kind: (found.rule_kind ?? layer) != null, button: found.rule_button != null, has_reject: found.rule_has_reject != null, proceed: found.rule_proceed != null };
+    // Known for an ad: what stands on it does not make it a consent notice.
+    const ad = found.rule_kind == null && found.ad && CONSENT.includes(layer ?? read.kind) ? 'ad' : null;
+    const settled = { kind: (found.rule_kind ?? ad ?? layer) != null, button: found.rule_button != null, has_reject: found.rule_has_reject != null, proceed: found.rule_proceed != null };
     return {
-      kind: found.rule_kind ?? layer ?? read.kind,
+      kind: found.rule_kind ?? ad ?? layer ?? read.kind,
       kind_by: settled.kind ? 'rule' : by('kind'),
       kind_confidence: settled.kind ? 1 : read.kind_confidence,
       has_reject: found.rule_has_reject ?? read.has_reject,
