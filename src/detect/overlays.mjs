@@ -218,8 +218,15 @@ export function recordLook(record, step, { covered, layers }, at_ms = null) {
     if (kind === 'overlay') {
       // A box that covers the article alone is charged for that, and not again for having been smaller first.
       if (alone && old && !old.shrunk_from) {
-        for (const e of seen(old.ids)) e.kind = 'overlay';
-        record.layers.splice(record.layers.indexOf(old), 1);
+        // Another box that took turns with it in that place, and shows beside it now, stays a layer of its own.
+        const beside = layers.filter((l) => l.id !== id && l.kind !== 'overlay' && old.ids.includes(l.id));
+        const ids = beside.map((l) => l.id);
+        for (const e of seen(old.ids.filter((i) => !ids.includes(i)))) e.kind = 'overlay';
+        const mine = seen(ids).sort((a, b) => b.share - a.share);
+        record.layers.splice(record.layers.indexOf(old), 1, ...(mine.length ? [{
+          first_seen: record.looks.find((k) => k.layers.some((e) => ids.includes(e.id))).step, ids, kind: mine[0].kind, share: mine[0].share, box: mine[0].box,
+          close: mine.some((e) => e.close) || mine[0].close, text: beside[0].text.slice(0, 200),
+        }] : []));
       }
       continue;
     }

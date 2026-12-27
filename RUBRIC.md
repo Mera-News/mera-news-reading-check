@@ -289,7 +289,7 @@ Some judgements are made by a decision model: what kind of overlay this is, whic
 it, what kind of wall stopped the reader, how clear the article's end is. Each answer comes with a
 probability. An answer below the confidence floor is listed in the result as low confidence. With
 no decision model at all, the tool uses its built-in rules alone and marks those judgements low
-confidence. When a model is set and gives no answer, also at a second try, the visit is an `error` with the
+confidence. When a model is set and gives no answer, also when asked again, the visit is an `error` with the
 reason `model_no_answer` and carries no score: the rules alone may judge the same page differently.
 
 A page that reserves text and data mining rights is never sent to a model. It is judged by the

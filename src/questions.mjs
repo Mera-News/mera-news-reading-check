@@ -22,7 +22,7 @@ const LEVELS = {
   metered: 'The block says the number of free articles is limited, and does not stop the reader.',
   signup: 'The block says the rest can be read only after a free sign-up or login.',
   lead_in: 'The block says the rest can be read only with payment or a subscription, and some of the article was read.',
-  hard: 'The block asks for payment, a subscription or a login, and almost none of the article was read.',
+  hard: 'The block asks for payment or a subscription, and almost none of the article was read.',
 };
 
 const END_LEVELS = [

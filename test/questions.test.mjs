@@ -47,6 +47,8 @@ test('endRequest and readEnd', () => {
   assert.deepEqual(r.state, { page_language: 'de', article_characters_read: 4200, block_after_text: 'Subscribe', after_article: ['Related'] });
   assert.equal(r.questions.end_unclear.criteria.length, 5);
   assert.deepEqual(Object.keys(r.questions.level.criteria), ['none', 'metered', 'signup', 'lead_in', 'hard']);
+  // A login that costs nothing is a sign-up, however little of the article was read.
+  assert.deepEqual(Object.entries(r.questions.level.criteria).filter(([, text]) => /login/.test(text)).map(([key]) => key), ['signup']);
   const sure = readEnd({ level: choice('hard', { hard: 0.9, none: 0.1 }), end_unclear: { type: 'score', score: 3.6, confidence: 0.8 } });
   assert.deepEqual(sure, { level: 'hard', end_unclear: 4, low: [] });
   const unsure = readEnd({ level: choice('hard', { hard: 0.5, none: 0.45, signup: 0.05 }), end_unclear: { type: 'score', score: 1, confidence: 0.2 } });

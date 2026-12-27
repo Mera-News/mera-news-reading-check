@@ -222,16 +222,17 @@ export async function staticChecks(page, article)
 ### `src/decide.mjs`
 
 ```js
-export function createDecider(env = process.env, fetchImpl = fetch)
+export function createDecider(env = process.env, fetchImpl = fetch, pause = wait)
 // -> { backend: 'hosted'|'local'|'none', model: string|null,
 //      configured: boolean,                        // a model is set, at either endpoint
-//      decide(request): Promise<Answers|null>,     // null on any failure or invalid reply, after one more
-//                                                  // try on a 429, a 5xx, no reply in time or broken JSON
+//      decide(request): Promise<Answers|null>,     // null on any failure or invalid reply, after two more
+//                                                  // tries on a 429, a 5xx, no reply in time or broken JSON
 //      fallback(request): Promise<Answers|null>,   // the chat endpoint, or always null
 //      chatKeys: Set<string>,                      // question keys that go to the chat endpoint first
 //      chatModel(key): string|null }               // the chat model for a key
 //
-// request: { state, questions: { [key]: Question }, images?: string[] }   (System One shape)
+// request: { state, questions: { [key]: Question }, images?: string[], until?: ms }   (System One shape;
+//          no new try starts after `until`)
 // Question: { type: 'choice', instructions, criteria: { [option]: description } }
 //         | { type: 'noul',   instructions, criteria?: { true?, false? } }
 //         | { type: 'score',  instructions, criteria: string[] }
@@ -345,7 +346,7 @@ which is how the tests point it at synthetic pages. Exit code 1 means a single s
 
 Batch mode writes one `<out>/<id>.json` and one `<out>/<id>/` folder of screenshots per site, and
 never a shared file, so many copies can run side by side on one folder. `collect` reads them.
-Exit code 3 means the proxy was unavailable, or the decisions or chat endpoint refused the key (401 or 403) or had no credit left (402), and the run stopped without recording a result for that site. Every other failure of a model call is tried once more, after the wait the endpoint asks for (5 s at most). A question that still has no answer ends the visit as `error` with the reason `model_no_answer`. The rules decide alone only when no model is set, or the page reserves its rights.
+Exit code 3 means the proxy was unavailable, or the decisions or chat endpoint refused the key (401) or had no credit left (402), and the run stopped without recording a result for that site. A 403 stops the run only when the endpoint also refuses a plain question that holds nothing of a page, which is asked once per run; otherwise that question has no answer. A 429, a 5xx, no reply in time and broken JSON are tried twice more, after about 2 and 8 seconds or the longer wait the endpoint asks for, as long as three quarters of the visit's time are not over. A question that still has no answer ends the visit as `error` with the reason `model_no_answer`. The rules decide alone only when no model is set, or the page reserves its rights.
 
 ## The reader's path (`src/walk.mjs`)
 

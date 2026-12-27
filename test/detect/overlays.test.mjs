@@ -352,6 +352,16 @@ test('a small box that grows until it covers the article alone is that overlay f
   assert.deepEqual(on.layers.map((l) => l.kind), ['box']);
 });
 
+test('a box that took turns with another in one place, and then covers the article beside it, leaves the other in the record', () => {
+  const slot = { share: 0.2, box: { top: 660, bottom: 839, left: 0, right: 412 } };
+  const big = layer('a', { kind: 'overlay', alone: true, share: 0.6, box: { top: 0, bottom: 500, left: 0, right: 412 } });
+  for (const last of [[big, layer('b', slot)], [layer('b', slot), big]]) {
+    const v = recorded([['arrive_2s', [layer('a', slot)]], ['arrive_6s', [layer('b', slot)]], ['blocked_1', last]]);
+    assert.deepEqual(v.layers.map(({ first_seen, ids, kind, share, text }) => ({ first_seen, ids, kind, share, text })), [{ first_seen: 'arrive_6s', ids: ['b'], kind: 'box', share: 0.2, text: 'b' }]);
+    assert.deepEqual(v.looks.map((l) => l.floating), [0, 0.2, 0.2]);
+  }
+});
+
 test('every look keeps what it saw, a big box too', () => {
   const box = { top: 210, bottom: 839, left: 0, right: 412 };
   const v = recorded([['blocked_1', [layer('n', { kind: 'overlay', alone: true, share: 0.75, box, close: null })]]]);

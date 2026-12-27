@@ -100,7 +100,7 @@ async function reserve(s) {
 // With a model set, a question left without an answer ends the visit as an error.
 async function ask(s, request, at) {
   if (s.reserved) return { answers: null, by: 'rule', by_key: {} };
-  const { answers, by: by_key, models } = await answer(s.decider, request);
+  const { answers, by: by_key, models } = await answer(s.decider, { ...request, until: s.until });
   const who = Object.values(by_key);
   if (who.includes('llm')) s.usedLlm = true;
   const asked = s.result.judged_with.by_key;
@@ -1046,8 +1046,11 @@ async function attempt(s, proxy, options) {
     for (;;) {
       v = blank(url);
       const slowed = s.throttle;
+      const visitMs = options.visitMs ?? VISIT_MS;
+      // The last quarter of the visit's time is for the visit, not for trying a model again.
+      s.until = Date.now() + visitMs * 0.75;
       try {
-        await within(options.visitMs ?? VISIT_MS, visit(s, v, n).catch(async (error) => {
+        await within(visitMs, visit(s, v, n).catch(async (error) => {
           if (!MOVED.test(error?.message) || s.stopped) throw error;
           // The page loaded another one under the walk, as a page that reloads itself does. Let that
           // finish, then walk what the reader is left with, once.

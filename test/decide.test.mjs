@@ -74,33 +74,47 @@ const inTurn = (...replies) => {
 };
 const ok = () => new Response(JSON.stringify(good));
 
-test('a failure that may pass is tried once more, and one that will not is not', async () => {
+// Stands in for the waits between tries, and keeps how long each was.
+const waits = () => { const ms = []; return { ms, pause: async (n) => { ms.push(n); } }; };
+const between = (n, low, high) => assert.ok(n >= low && n <= high, `${n} is not from ${low} to ${high}`);
+
+test('a failure that may pass is tried three times in all, after about 2 and 8 seconds, and one that will not is not', async () => {
   const env = { DECISIONS_URL: 'https://h.example/d' };
   const passing = [
     () => new Response('', { status: 429 }), () => new Response('', { status: 503 }), () => new Response('{"answers":'),
     () => { throw new DOMException('t', 'TimeoutError'); }, () => { throw new TypeError('fetch failed'); },
   ];
   for (const fail of passing) {
-    const { at, fetchImpl } = inTurn(fail, ok);
-    assert.deepEqual(await createDecider(env, fetchImpl).decide(request), expected);
-    assert.equal(at.length, 2);
+    const { at, fetchImpl } = inTurn(fail, fail, ok);
+    const { ms, pause } = waits();
+    assert.deepEqual(await createDecider(env, fetchImpl, pause).decide(request), expected);
+    assert.equal(at.length, 3);
+    between(ms[0], 2000, 3000);
+    between(ms[1], 8000, 12000);
   }
-  const twice = inTurn(() => new Response('', { status: 429 }));
-  assert.equal(await createDecider(env, twice.fetchImpl).decide(request), null);
-  assert.equal(twice.at.length, 2);
+  const always = inTurn(() => new Response('', { status: 429 }));
+  assert.equal(await createDecider(env, always.fetchImpl, waits().pause).decide(request), null);
+  assert.equal(always.at.length, 3);
   const wrong = inTurn(() => new Response('', { status: 400 }), ok);
-  assert.equal(await createDecider(env, wrong.fetchImpl).decide(request), null);
+  assert.equal(await createDecider(env, wrong.fetchImpl, waits().pause).decide(request), null);
   assert.equal(wrong.at.length, 1);
 });
 
-test('the wait before the second try is the one the endpoint asks for, up to a few seconds', async () => {
+test('the wait before a try is at least the one the endpoint asks for, in seconds or as a date, and never past the time given', async () => {
   const env = { DECISIONS_URL: 'https://h.example/d' };
-  const { at, fetchImpl } = inTurn(() => new Response('', { status: 429, headers: { 'retry-after': '1' } }), ok);
-  await createDecider(env, fetchImpl).decide(request);
-  assert.ok(at[1] - at[0] >= 990 && at[1] - at[0] < 2500, String(at[1] - at[0]));
-  const long = inTurn(() => new Response('', { status: 429, headers: { 'retry-after': '3600' } }), ok);
-  await createDecider(env, long.fetchImpl).decide(request);
-  assert.ok(long.at[1] - long.at[0] < 6000, String(long.at[1] - long.at[0]));
+  const busy = (after) => () => new Response('', { status: 429, headers: { 'retry-after': after } });
+  const waited = async (after, more = {}) => {
+    const { at, fetchImpl } = inTurn(busy(after), ok);
+    const { ms, pause } = waits();
+    await createDecider(env, fetchImpl, pause).decide({ ...request, ...more });
+    return [at.length, ms[0]];
+  };
+  between((await waited('20'))[1], 20000, 21000);
+  between((await waited(new Date(Date.now() + 20000).toUTCString()))[1], 18000, 21000);
+  between((await waited(new Date(Date.now() - 20000).toUTCString()))[1], 2000, 3000);
+  assert.deepEqual(await waited('3600'), [1, undefined]);
+  assert.deepEqual(await waited('20', { until: Date.now() + 15000 }), [1, undefined]);
+  assert.equal((await waited('20', { until: Date.now() + 30000 }))[0], 2);
 });
 
 test('says whether a model is set, at either endpoint', () => {
@@ -111,9 +125,9 @@ test('says whether a model is set, at either endpoint', () => {
 
 test('500, timeout and invalid JSON give null', async () => {
   const env = { DECISIONS_URL: 'https://h.example/d' };
-  assert.equal(await createDecider(env, reply({}, 500)).decide(request), null);
-  assert.equal(await createDecider(env, async () => { throw new DOMException('t', 'TimeoutError'); }).decide(request), null);
-  assert.equal(await createDecider(env, async () => new Response('not json')).decide(request), null);
+  assert.equal(await createDecider(env, reply({}, 500), waits().pause).decide(request), null);
+  assert.equal(await createDecider(env, async () => { throw new DOMException('t', 'TimeoutError'); }, waits().pause).decide(request), null);
+  assert.equal(await createDecider(env, async () => new Response('not json'), waits().pause).decide(request), null);
 });
 
 test('images only with DECISIONS_IMAGES=1, in each backend form', async () => {
@@ -267,5 +281,29 @@ test('a refused key stops the work instead of passing as no answer', async () =>
   const chat = createDecider({ FALLBACK_LLM_URL: 'https://chat.test/v1', FALLBACK_LLM_API_KEY: 'dead' }, reply({}, 401));
   await assert.rejects(answer(chat, request), KeyRefused);
   // Any other failure is still no answer.
-  assert.equal(await createDecider({ DECISIONS_URL: 'https://openrouter.ai/api/alpha/decisions' }, reply({}, 500)).decide(request), null);
+  assert.equal(await createDecider({ DECISIONS_URL: 'https://openrouter.ai/api/alpha/decisions' }, reply({}, 500), waits().pause).decide(request), null);
+});
+
+test('a 403 stops the work only when a plain question is refused too, and that is asked once', async () => {
+  const seen = [];
+  const endpoint = (plain) => async (url, init) => {
+    const text = init.body;
+    seen.push(text.includes('hello') ? 'page' : 'plain');
+    return text.includes('hello') ? new Response('{}', { status: 403 }) : plain();
+  };
+  const env = { DECISIONS_URL: 'https://h.example/d', DECISIONS_MODEL: 'm' };
+  const page = createDecider(env, endpoint(() => new Response(JSON.stringify(good))), waits().pause);
+  assert.deepEqual(await Promise.all([page.decide(request), page.decide(request)]), [null, null]);
+  assert.equal(await page.decide(request), null);
+  assert.deepEqual(seen.toSorted(), ['page', 'page', 'page', 'plain']);
+  seen.length = 0;
+  const key = createDecider(env, endpoint(() => new Response('{}', { status: 403 })), waits().pause);
+  await assert.rejects(key.decide(request), KeyRefused);
+  // The chat endpoint has a key of its own, and a check of its own.
+  const chat = createDecider({ FALLBACK_LLM_URL: C_URL }, endpoint(() => new Response('{}')), waits().pause);
+  assert.equal(await chat.fallback(request), null);
+  // A refused key is one at once.
+  seen.length = 0;
+  await assert.rejects(createDecider(env, async () => { seen.push('page'); return new Response('{}', { status: 401 }); }).decide(request), KeyRefused);
+  assert.deepEqual(seen, ['page']);
 });

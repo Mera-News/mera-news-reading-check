@@ -123,11 +123,11 @@ describe('a record of what the model was asked', () => {
         end_unclear: { type: 'score', score: 0, confidence: 0.9 },
       } }));
     };
-    const set = createDecider({ DECISIONS_URL: 'https://decisions.test/v1', DECISIONS_MODEL: 'm' }, endpoint);
+    const set = createDecider({ DECISIONS_URL: 'https://decisions.test/v1', DECISIONS_MODEL: 'm' }, endpoint, async () => {});
     const result = await check('plain.test', { urls: ['https://plain.test/one', 'https://plain.test/two'], decider: set });
     assert.deepEqual(result.visits.map((v) => [v.outcome, v.reason]), [['read', undefined], ['error', 'model_no_answer']]);
     assert.deepEqual(result.judged_with.by_key, { level: null, end_unclear: null });
-    const silent = createDecider({ DECISIONS_URL: 'https://decisions.test/v1' }, async () => new Response('', { status: 503 }));
+    const silent = createDecider({ DECISIONS_URL: 'https://decisions.test/v1' }, async () => new Response('', { status: 503 }), async () => {});
     const none = await check('plain.test', { urls: ['https://plain.test/one'], decider: silent });
     assert.deepEqual([none.status, none.reason, score(none).scores], ['error', 'model_no_answer', null]);
     // With no model set the rules decide, as ever.

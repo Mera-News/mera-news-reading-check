@@ -6,9 +6,11 @@ const TIMEOUT_MS = 15000;
 const CHAT_TIMEOUT_MS = 45000;
 // What a chat answer that comes with no confidence of its own is given.
 const CHAT_CONFIDENCE = 0.6;
-// How long the one second try of a call that failed waits, and the longest wait an endpoint can ask for.
-const RETRY_MS = 500;
-const RETRY_MAX_MS = 5000;
+// The waits before the second and the third try of a call that failed, each with up to half as much again,
+// and how long after the first a try can still start when the request sets no `until`.
+const WAITS_MS = [2000, 8000];
+const TRIES_MS = 60000;
+const KEY_REFUSED = [401, 402, 403];
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 
 function isLocalHost(host) {
@@ -56,27 +58,40 @@ function normalise(a, q) {
 // stops rather than go on without one.
 export class KeyRefused extends Error {}
 
+// What the Retry-After header asks for, seconds or a date, in ms. Null when it asks for no wait.
+function retryAfter(header) {
+  const ms = Number(header) * 1000 || Date.parse(header) - Date.now();
+  return ms > 0 ? ms : null;
+}
+
 // A failure that may pass (too many calls, the endpoint's own fault, no reply in time, a reply cut short)
-// is tried once more.
-async function post(fetchImpl, url, headers, body, timeout = TIMEOUT_MS, again = true) {
-  let wait = RETRY_MS;
-  try {
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeout),
-    });
-    if (res.status === 401 || res.status === 402 || res.status === 403) throw new KeyRefused(`${new URL(url).host} answered ${res.status}`);
-    if (res.ok) return await res.json();
-    if (res.status !== 429 && res.status < 500) return null;
-    wait = Math.min(RETRY_MAX_MS, Number(res.headers.get('retry-after')) * 1000 || RETRY_MS);
-  } catch (error) {
-    if (error instanceof KeyRefused || !again) throw error;
+// is tried again after each of the waits, as long as the next try starts before `until`. The random part
+// keeps visits that were turned away together from coming back together.
+// A 403 can be about what the question holds. It is the key that is refused when `plain`, a question
+// that holds nothing of a page, is refused too: that is asked once per endpoint, kept in `checked`.
+async function post({ fetchImpl, pause, checked }, url, headers, body, plain, timeout = TIMEOUT_MS, until = Date.now() + TRIES_MS) {
+  const send = (what) => fetchImpl(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(what),
+    signal: AbortSignal.timeout(timeout),
+  });
+  for (const wait of [...WAITS_MS, null]) {
+    let asked = null;
+    try {
+      const res = await send(body);
+      if (res.status === 403) checked[url] ??= send(plain).then((r) => KEY_REFUSED.includes(r.status), () => false);
+      if (res.status === 403 ? await checked[url] : KEY_REFUSED.includes(res.status)) throw new KeyRefused(`${new URL(url).host} answered ${res.status}`);
+      if (res.ok) return await res.json();
+      if (res.status !== 429 && res.status < 500) return null;
+      asked = retryAfter(res.headers.get('retry-after'));
+    } catch (error) {
+      if (error instanceof KeyRefused) throw error;
+    }
+    const ms = (asked ?? wait) + (Math.random() * wait) / 2;
+    if (wait === null || Date.now() + ms > until) return null;
+    await pause(ms);
   }
-  if (!again) return null;
-  await new Promise((resolve) => setTimeout(resolve, wait));
-  return post(fetchImpl, url, headers, body, timeout, false);
 }
 
 const orNull = (answers) => (Object.keys(answers).length ? answers : null);
@@ -115,7 +130,8 @@ export async function answer(decider, request) {
   return { answers: orNull(answers), by, models };
 }
 
-export function createDecider(env = process.env, fetchImpl = fetch) {
+export function createDecider(env = process.env, fetchImpl = fetch, pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))) {
+  const calls = { fetchImpl, pause, checked: {} };
   const url = env.DECISIONS_URL || null;
   const model = env.DECISIONS_MODEL || null;
   let backend = 'none';
@@ -139,7 +155,8 @@ export function createDecider(env = process.env, fetchImpl = fetch) {
         // Hosted: images ride in the state as parts; a top-level images field is rejected.
         body.state = [typeof request.state === 'string' ? request.state : JSON.stringify(request.state), ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))];
       }
-      const json = await post(fetchImpl, url, env.DECISIONS_API_KEY ? { authorization: `Bearer ${env.DECISIONS_API_KEY}` } : {}, body);
+      const json = await post(calls, url, env.DECISIONS_API_KEY ? { authorization: `Bearer ${env.DECISIONS_API_KEY}` } : {}, body,
+        { ...(model && { model }), state: 'One plain sentence.', questions: { ok: { type: 'noul', instructions: 'Is this a sentence?' } } }, TIMEOUT_MS, request.until);
       const answers = {};
       for (const [key, q] of Object.entries(request.questions)) {
         const a = normalise(json?.answers?.[key], q);
@@ -201,11 +218,11 @@ export function createDecider(env = process.env, fetchImpl = fetch) {
       ].join('\n\n');
       const images = request.images?.length ? await dataUrls(request.images) : [];
       const content = images.length ? [{ type: 'text', text }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))] : text;
-      const json = await post(fetchImpl, env.FALLBACK_LLM_URL, env.FALLBACK_LLM_API_KEY ? { authorization: `Bearer ${env.FALLBACK_LLM_API_KEY}` } : {}, {
+      const json = await post(calls, env.FALLBACK_LLM_URL, env.FALLBACK_LLM_API_KEY ? { authorization: `Bearer ${env.FALLBACK_LLM_API_KEY}` } : {}, {
         ...(model && { model }),
         messages: [{ role: 'user', content }],
         temperature: 0,
-      }, CHAT_TIMEOUT_MS);
+      }, { ...(model && { model }), messages: [{ role: 'user', content: 'Reply with OK.' }] }, CHAT_TIMEOUT_MS, request.until);
       const reply = json?.choices?.[0]?.message?.content;
       const raw = typeof reply === 'string' ? reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1) : '';
       const parsed = JSON.parse(raw);
