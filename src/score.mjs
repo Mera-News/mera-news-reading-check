@@ -185,15 +185,19 @@ export function score(result) {
   const live = CRITERIA.filter((c) => criteria[c].score !== null);
   let overall = null;
   let capped = false;
+  let held = false;
   // Pop-ups is rated only where an article page opened as a reader meets it: without it there is nothing to sum up.
   if (criteria.popups.score !== null) {
     const w = live.reduce((a, c) => a + WEIGHTS[c], 0);
     overall = live.reduce((a, c) => a + criteria[c].score * WEIGHTS[c], 0) / w;
     capped = result.visits.filter(blocking).length >= 2;
     if (capped) overall = Math.min(overall, 40);
+    const p = Math.round(criteria.popups.score);
+    held = p < 50 && overall > p;
+    if (held) overall = p;
   }
   for (const c of live) criteria[c].score = Math.round(criteria[c].score);
-  const scores = { rubric_version: RUBRIC_VERSION, overall: overall === null ? null : Math.round(overall), capped, criteria };
+  const scores = { rubric_version: RUBRIC_VERSION, overall: overall === null ? null : Math.round(overall), capped, held_by_popups: held, criteria };
 
   const read = result.visits.filter((v) => v.outcome === 'read');
   const fs = result.visits.filter((v) => v.first_screen);

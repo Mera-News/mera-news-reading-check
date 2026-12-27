@@ -171,6 +171,27 @@ test('the cap applies on 2 of 3 visits and not on 1', () => {
   assert.equal(score(site([wall(), wall()])).scores.capped, true);
 });
 
+test('a site whose Pop-ups score is under 50 has an overall no higher than that score', () => {
+  const asks = (install) => score(site([visit({ blockers: [blocker()], native_asks: { notification: true, install } })])).scores;
+  const low = asks(true);
+  assert.deepEqual([low.criteria.popups.score, low.overall, low.held_by_popups, low.capped], [40, 40, true, false]);
+  const fifty = asks(false);
+  assert.equal(fifty.criteria.popups.score, 50);
+  assert.equal(fifty.overall, 88);
+  assert.equal(fifty.held_by_popups, false);
+});
+
+test('of the two caps the lower one holds, and an overall already under Pop-ups stays', () => {
+  const stuck = (over) => visit({ blockers: [blocker({ taps_to_clear: 2, returned: true })], ...over });
+  const both = score(site([stuck(), stuck()])).scores;
+  assert.deepEqual([both.criteria.popups.score, both.overall, both.capped, both.held_by_popups], [35, 35, true, true]);
+  const bad = withAds({ density: 0.8 })(withPay('hard')(withStruct({ first_paragraph_screens: 9, article_screens: 1, end_unclear: 3 })(visit({ blockers: [blocker()], looks: [look(0.4)] }))));
+  const lower = score(site([bad], trans({ notranslate: true, lang_declared: null }))).scores;
+  assert.equal(lower.criteria.popups.score, 35);
+  assert.ok(lower.overall < 35);
+  assert.equal(lower.held_by_popups, false);
+});
+
 test('a box passed by watching its ad costs more than any box that closes, and never caps', () => {
   const worstClosable = score(site([visit({ blockers: [blocker({ taps_to_clear: 3, returned: true })] })])).scores.criteria.popups.score;
   const gate = () => visit({ blockers: [blocker({ kind: 'ad_gate', trigger: 'idle', taps_to_clear: 2, ad_wait_ms: 31_000 })] });

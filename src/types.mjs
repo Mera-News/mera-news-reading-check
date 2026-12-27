@@ -215,7 +215,8 @@
  * @typedef {Object} Scores
  * @property {number} rubric_version
  * @property {number|null} overall
- * @property {boolean} capped
+ * @property {boolean} capped           Held at 40.
+ * @property {boolean} held_by_popups   Held at the Pop-ups score, which is under 50.
  * @property {{popups: CriterionScore, ads: CriterionScore, paywall: CriterionScore, structure: CriterionScore, translation: CriterionScore}} criteria
  *
  * @typedef {Object} Lead

@@ -176,7 +176,7 @@ function summary(r, log) {
   } else log('First screen: unknown');
   if (lead.scroll_cost) log(`Scroll cost: ${lead.scroll_cost.scroll_screens.toFixed(1)} screens to finish, ${lead.scroll_cost.article_screens.toFixed(1)} of article`);
   else log('Scroll cost: unknown');
-  log(`Overall: ${n(scores.overall)}${scores.capped ? ' (capped at 40)' : ''}`);
+  log(`Overall: ${n(scores.overall)}${scores.held_by_popups ? ' (held at the Pop-ups score)' : scores.capped ? ' (capped at 40)' : ''}`);
   for (const c of CRITERIA) {
     const s = scores.criteria[c];
     log(`  ${NAMES[c]}: ${s.score == null ? `not rated (${s.not_rated})` : n(s.score)}`);

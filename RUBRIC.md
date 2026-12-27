@@ -219,8 +219,15 @@ There is an overall score only when Pop-ups and overlays was rated on at least o
 paywall or the structure alone say nothing about what stood between the reader and the article, so
 a site with only those has no overall score. Its rated criteria are still reported.
 
-**Cap.** The overall score is capped at 40 when, on 2 or more of the site's visits, either a
-blocking overlay took more than one tap to clear or could not be cleared (a box passed by watching its ad is not one), or the reader met a wall with nothing readable.
+**Caps.** Two things hold the overall score down, and the lower of the two counts:
+
+- It is capped at 40 when, on 2 or more of the site's visits, either a blocking overlay took more
+  than one tap to clear or could not be cleared (a box passed by watching its ad is not one), or
+  the reader met a wall with nothing readable.
+- When the Pop-ups and overlays score is under 50, the overall score is no higher than it. A free
+  article with a tidy layout and few ads does not make up for boxes that keep coming between the
+  reader and the text. The report says so next to the overall score, and `scores.held_by_popups`
+  is true.
 
 ## What is never scored
 

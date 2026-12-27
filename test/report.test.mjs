@@ -53,6 +53,12 @@ test('the whole-page shot is for a person checking the result and stays out of t
   assert.equal(html.split('data:image/jpeg').length - 1, 2);
 });
 
+test('the page says when the overall is held at the Pop-ups score', () => {
+  const scores = { ...result().scores, overall: 40, held_by_popups: true };
+  assert.ok(renderReport(result({ scores })).includes('Overall, held at the Pop-ups score'));
+  assert.ok(!renderReport(result()).includes('held at'));
+});
+
 test('the page shows the scores, the not rated reason and the diagnostics line', () => {
   const html = renderReport(result());
   assert.ok(html.includes('71'));
